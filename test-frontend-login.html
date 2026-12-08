@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Frontend Login Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .container {
+            background: #f5f5f5;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 10px 0;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success {
+            color: green;
+        }
+        .error {
+            color: red;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Frontend Login Test</h1>
+    
+    <div class="container">
+        <h2>Test Configuration</h2>
+        <p><strong>API URL:</strong> <span id="apiUrl"></span></p>
+        <p><strong>Current Origin:</strong> <span id="currentOrigin"></span></p>
+    </div>
+
+    <div class="container">
+        <h2>Login Test</h2>
+        <button onclick="testLogin()">Test Login</button>
+        <button onclick="testWithStoredToken()">Test with Stored Token</button>
+        <button onclick="clearStorage()">Clear Storage</button>
+        <div id="loginResult"></div>
+    </div>
+
+    <div class="container">
+        <h2>Storage Status</h2>
+        <button onclick="checkStorage()">Check Storage</button>
+        <div id="storageResult"></div>
+    </div>
+
+    <script>
+        // Configuration
+        const API_BASE_URL = window.location.hostname === 'localhost' 
+            ? 'http://localhost:5000/api' 
+            : 'https://jainimpexcrmbackend.onrender.com/api';
+        
+        document.getElementById('apiUrl').textContent = API_BASE_URL;
+        document.getElementById('currentOrigin').textContent = window.location.origin;
+
+        // Test login function
+        async function testLogin() {
+            const resultDiv = document.getElementById('loginResult');
+            resultDiv.innerHTML = '<p>Testing login...</p>';
+
+            try {
+                const loginData = {
+                    email: 'superadmin@jainimpex.com',
+                    password: 'superadmin123'
+                };
+
+                console.log('Making login request to:', `${API_BASE_URL}/auth/login`);
+                console.log('Login data:', loginData);
+
+                const response = await fetch(`${API_BASE_URL}/auth/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify(loginData)
+                });
+
+                console.log('Response status:', response.status);
+                console.log('Response headers:', [...response.headers.entries()]);
+
+                const data = await response.json();
+                console.log('Response data:', data);
+
+                if (response.ok && data.success) {
+                    // Store token
+                    localStorage.setItem('token', data.token);
+                    localStorage.setItem('jainimpex_user', JSON.stringify(data.user));
+
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <h3>✅ Login Successful!</h3>
+                            <p><strong>User:</strong> ${data.user.name}</p>
+                            <p><strong>Role:</strong> ${data.user.role}</p>
+                            <p><strong>Token Length:</strong> ${data.token.length}</p>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </div>
+                    `;
+
+                    // Test authenticated request
+                    await testAuthenticatedRequest(data.token);
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            <h3>❌ Login Failed</h3>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                console.error('Login error:', error);
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <h3>❌ Login Error</h3>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Test authenticated request
+        async function testAuthenticatedRequest(token) {
+            try {
+                console.log('Testing authenticated request with token:', token.substring(0, 20) + '...');
+
+                const response = await fetch(`${API_BASE_URL}/users`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include'
+                });
+
+                console.log('Users response status:', response.status);
+                const data = await response.json();
+                console.log('Users response data:', data);
+
+                const resultDiv = document.getElementById('loginResult');
+                if (response.ok && data.success) {
+                    resultDiv.innerHTML += `
+                        <div class="success">
+                            <h4>✅ Authenticated Request Successful!</h4>
+                            <p><strong>Users Count:</strong> ${data.users?.length || 0}</p>
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML += `
+                        <div class="error">
+                            <h4>❌ Authenticated Request Failed</h4>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                console.error('Authenticated request error:', error);
+                const resultDiv = document.getElementById('loginResult');
+                resultDiv.innerHTML += `
+                    <div class="error">
+                        <h4>❌ Authenticated Request Error</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Test with stored token
+        async function testWithStoredToken() {
+            const token = localStorage.getItem('token');
+            const resultDiv = document.getElementById('loginResult');
+
+            if (!token) {
+                resultDiv.innerHTML = '<div class="error">❌ No stored token found</div>';
+                return;
+            }
+
+            resultDiv.innerHTML = '<p>Testing with stored token...</p>';
+            await testAuthenticatedRequest(token);
+        }
+
+        // Check storage
+        function checkStorage() {
+            const token = localStorage.getItem('token');
+            const user = localStorage.getItem('jainimpex_user');
+            
+            const resultDiv = document.getElementById('storageResult');
+            resultDiv.innerHTML = `
+                <h3>Storage Contents:</h3>
+                <p><strong>Token:</strong> ${token ? `${token.substring(0, 20)}... (${token.length} chars)` : 'Not found'}</p>
+                <p><strong>User:</strong> ${user ? 'Found' : 'Not found'}</p>
+                ${user ? `<pre>${JSON.stringify(JSON.parse(user), null, 2)}</pre>` : ''}
+            `;
+        }
+
+        // Clear storage
+        function clearStorage() {
+            localStorage.removeItem('token');
+            localStorage.removeItem('jainimpex_user');
+            document.getElementById('storageResult').innerHTML = '<div class="success">✅ Storage cleared</div>';
+            document.getElementById('loginResult').innerHTML = '';
+        }
+
+        // Initial storage check
+        checkStorage();
+    </script>
+</body>
+</html>
