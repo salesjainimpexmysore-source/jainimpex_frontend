@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
 import { useDebounce } from "use-debounce";
 import { useLocation } from "react-router-dom";
 import { jsPDF } from "jspdf";
@@ -3374,6 +3374,16 @@ const PurchaseOrderManagement = () => {
                       {po.status}
                     </span>
                   </div>
+                  <div>
+                    <strong>Created By:</strong>{" "}
+                    {po.createdBy?.name || po.createdBy?.email || "N/A"}
+                  </div>
+                  {po.approvedBy && (
+                    <div>
+                      <strong>Approved By:</strong>{" "}
+                      {po.approvedBy?.name || po.approvedBy?.email || "N/A"}
+                    </div>
+                  )}
                 </div>
               </div>
 

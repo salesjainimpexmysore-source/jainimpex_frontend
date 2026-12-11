@@ -445,13 +445,15 @@ const DebitNote = () => {
     if (field === "productId" && value) {
       const invoiceItem = selectedInvoice.items.find(item => item.product._id === value);
       if (invoiceItem) {
+        const remainingQty = invoiceItem.remainingReturnableQuantity ?? invoiceItem.quantity;
         updatedItems[index] = {
           ...updatedItems[index],
           productCode: invoiceItem.product.productCode,
           productName: invoiceItem.product.itemName,
           HSNCode: invoiceItem.HSNCode || "",
           unitPrice: invoiceItem.unitPrice,
-          gst: invoiceItem.gst
+          gst: invoiceItem.gst,
+          maxQuantity: remainingQty
         };
       }
     }
@@ -475,7 +477,10 @@ const DebitNote = () => {
     formData.items.forEach((item, index) => {
       if (!item.productId) errors[`item_${index}_product`] = "Product is required";
       if (!item.quantity || item.quantity <= 0) errors[`item_${index}_quantity`] = "Valid quantity is required";
-      if (!item.unitPrice || item.unitPrice < 0) errors[`item_${index}_unitPrice`] = "Valid unit price is required";
+      if (item.maxQuantity !== undefined && Number(item.quantity) > Number(item.maxQuantity)) {
+        errors[`item_${index}_quantity`] = `Cannot exceed returnable quantity (${item.maxQuantity})`;
+      }
+      if (item.unitPrice === undefined || item.unitPrice === '' || item.unitPrice < 0) errors[`item_${index}_unitPrice`] = "Valid unit price is required";
       if (!item.reason) errors[`item_${index}_reason`] = "Reason is required";
     });
 
@@ -491,11 +496,11 @@ const DebitNote = () => {
     try {
       setSubmitting(true);
       
-      // Calculate totals for each item before sending
+      // unitPrice from SupplierInvoice is GST-inclusive MRP: extract embedded GST instead of adding on top
       const itemsWithTotals = formData.items.map(item => {
-        const baseAmount = item.quantity * item.unitPrice;
-        const gstAmount = (baseAmount * item.gst) / 100;
-        const totalPrice = baseAmount + gstAmount;
+        const totalPrice = Number(item.quantity || 0) * Number(item.unitPrice || 0);
+        const gstRate = Number(item.gst || 0);
+        const gstAmount = gstRate > 0 ? totalPrice - (totalPrice / (1 + gstRate / 100)) : 0;
         
         return {
           product: item.productId, // ✅ Map productId to product
@@ -506,8 +511,8 @@ const DebitNote = () => {
           unitPrice: item.unitPrice,
           gst: item.gst,
           reason: item.reason,
-          gstAmount: gstAmount,
-          totalPrice: totalPrice
+          gstAmount: Math.round((gstAmount + Number.EPSILON) * 100) / 100,
+          totalPrice: Math.round((totalPrice + Number.EPSILON) * 100) / 100
         };
       });
 
@@ -536,6 +541,7 @@ const DebitNote = () => {
       setShowModal(false);
     } catch (error) {
       console.error("Error saving debit note:", error);
+      alert(error?.response?.data?.message || error.message || "Error saving debit note");
     } finally {
       setSubmitting(false);
     }
@@ -555,11 +561,16 @@ const DebitNote = () => {
 
   const handleStatusUpdate = async (id, status, rejectionReason = "") => {
     try {
-      await apiService.updateDebitNoteStatus(id, { status, rejectionReason });
+      const response = await apiService.updateDebitNoteStatus(id, { status, rejectionReason });
+      if (response?.success === false) {
+        alert(response.message || "Failed to update debit note status");
+        return;
+      }
       await fetchDebitNotes();
       await fetchStats();
     } catch (error) {
       console.error("Error updating status:", error);
+      alert(error?.response?.data?.message || error.message || "Error updating status");
     }
   };
 
@@ -1000,22 +1011,70 @@ const DebitNote = () => {
                           >
                             <Eye size={16} />
                     </button>
-                    <button 
-                            onClick={() => handleEditDebitNote(debitNote)}
-                            className="text-green-600 hover:text-green-800 p-1 rounded transition-colors"
-                      title="Edit"
-                            disabled={loading}
-                    >
-                            <Edit2 size={16} />
-                    </button>
-                    <button 
-                            onClick={() => handleDeleteDebitNote(debitNote._id)}
-                            className="text-red-600 hover:text-red-800 p-1 rounded transition-colors"
-                      title="Delete"
-                            disabled={loading}
-                    >
-                            <Trash2 size={16} />
-                    </button>
+                    {['Draft', 'Pending'].includes(debitNote.status) && (
+                      <>
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Approve Debit Note ${debitNote.debitNoteNumber}? This will deduct returned stock and post ledger/journal entries.`)) {
+                              handleStatusUpdate(debitNote._id, "Approved");
+                            }
+                          }}
+                          className="text-emerald-600 hover:text-emerald-800 p-1 rounded transition-colors"
+                          title="Approve"
+                          disabled={loading}
+                        >
+                          <CheckCircle size={16} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            const reason = window.prompt(`Reason for rejecting ${debitNote.debitNoteNumber}:`, '');
+                            if (reason !== null) {
+                              handleStatusUpdate(debitNote._id, "Rejected", reason);
+                            }
+                          }}
+                          className="text-orange-600 hover:text-orange-800 p-1 rounded transition-colors"
+                          title="Reject"
+                          disabled={loading}
+                        >
+                          <XCircle size={16} />
+                        </button>
+                      </>
+                    )}
+                    {debitNote.status === 'Approved' && (
+                      <button
+                        onClick={() => {
+                          const reason = window.prompt(`Reason for cancelling approved Debit Note ${debitNote.debitNoteNumber}:`, '');
+                          if (reason !== null) {
+                            handleStatusUpdate(debitNote._id, "Cancelled", reason);
+                          }
+                        }}
+                        className="text-red-600 hover:text-red-800 p-1 rounded transition-colors"
+                        title="Cancel Debit Note"
+                        disabled={loading}
+                      >
+                        <XCircle size={16} />
+                      </button>
+                    )}
+                    {['Draft', 'Pending'].includes(debitNote.status) && (
+                      <>
+                        <button 
+                                onClick={() => handleEditDebitNote(debitNote)}
+                                className="text-green-600 hover:text-green-800 p-1 rounded transition-colors"
+                          title="Edit"
+                                disabled={loading}
+                        >
+                                <Edit2 size={16} />
+                        </button>
+                        <button 
+                                onClick={() => handleDeleteDebitNote(debitNote._id)}
+                                className="text-red-600 hover:text-red-800 p-1 rounded transition-colors"
+                          title="Delete"
+                                disabled={loading}
+                        >
+                                <Trash2 size={16} />
+                        </button>
+                      </>
+                    )}
                         </div>
                   </td>
                 </tr>
@@ -1234,11 +1293,14 @@ const DebitNote = () => {
                               required
                             >
                               <option value="">Select Product</option>
-                              {selectedInvoice?.items.map(invoiceItem => (
-                                <option key={invoiceItem.product._id} value={invoiceItem.product._id}>
-                                  {invoiceItem.product.itemName} ({invoiceItem.product.productCode})
-                                </option>
-                              ))}
+                              {selectedInvoice?.items.map(invoiceItem => {
+                                const avail = invoiceItem.remainingReturnableQuantity ?? invoiceItem.quantity;
+                                return (
+                                  <option key={invoiceItem.product._id} value={invoiceItem.product._id} disabled={avail <= 0}>
+                                    {invoiceItem.product.itemName} ({invoiceItem.product.productCode}) - Avail: {avail}
+                                  </option>
+                                );
+                              })}
                             </select>
                             {formErrors[`item_${index}_product`] && (
                               <p className="text-red-500 text-sm mt-1">{formErrors[`item_${index}_product`]}</p>
@@ -1246,12 +1308,15 @@ const DebitNote = () => {
             </div>
             
                 <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1">Quantity</label>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Quantity {item.maxQuantity !== undefined ? `(Max: ${item.maxQuantity})` : ''}
+                            </label>
                   <input
                               type="number"
                               min="1"
+                              max={item.maxQuantity}
                               value={item.quantity}
-                              onChange={(e) => handleItemChange(index, "quantity", parseInt(e.target.value))}
+                              onChange={(e) => handleItemChange(index, "quantity", parseInt(e.target.value, 10) || 1)}
                               className="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-500"
                               required
                             />

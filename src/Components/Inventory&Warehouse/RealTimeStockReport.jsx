@@ -11,6 +11,7 @@ import {
   Clock,
 } from "lucide-react";
 import { matchesProductSearch } from "../../utils/productSearch.js";
+import apiService from "../../services/api.js";
 
 const RealTimeStockReport = () => {
   // State for stock data and loading status
@@ -27,99 +28,62 @@ const RealTimeStockReport = () => {
     criticalThreshold: 10, // Default to showing items with less than 10% available
   });
 
-  // Fetch data from API (mock implementation)
+  // Fetch live stock data from API
+  const fetchStockData = async () => {
+    setLoading(true);
+    try {
+      const [stockResponse, riskResponse] = await Promise.all([
+        apiService.getStock({ limit: 1000 }),
+        apiService.getStockRiskSummary().catch(() => null)
+      ]);
+
+      const rows = Array.isArray(stockResponse?.data) ? stockResponse.data : [];
+      const mapped = rows.map((row, idx) => {
+        const productId = row.productId?._id || row.productId || row._id || `row-${idx}`;
+        const warehouseCode = row.warehouseCode || row.warehouseId?.code || "WH";
+        const warehouseName = row.warehouseName || row.warehouse || row.warehouseId?.name || "Warehouse";
+        const netStock = Number(row.netStock ?? row.totalQty ?? row.currentStock ?? 0);
+        const blocked = Number(row.blockedQty ?? row.blockedStock ?? 0);
+        const damaged = Number(row.damagedQty ?? row.damagedStock ?? 0);
+        const available = Number(
+          row.availableStock ?? row.effectiveStock ?? Math.max(0, netStock - blocked)
+        );
+        const blockReasons = [];
+        if (blocked > 0) {
+          blockReasons.push({ reason: "Reserved / Blocked Orders", quantity: blocked });
+        }
+        if (damaged > 0) {
+          blockReasons.push({ reason: "Damaged / Hold Stock", quantity: damaged });
+        }
+
+        return {
+          id: `${productId}-${row.warehouseId?._id || row.warehouseId || idx}`,
+          productId: String(productId),
+          productName: row.itemName || row.productName || "Unnamed Product",
+          sku: row.productCode || row.sku || "N/A",
+          warehouse: warehouseName,
+          warehouseName,
+          zone: row.category || warehouseCode,
+          zoneType: row.brand || "Active Inventory",
+          totalQuantity: Math.max(0, netStock),
+          available: Math.max(0, available),
+          blocked: Math.max(0, blocked),
+          blockReasons,
+          lastMovement: row.lastMovementDate || row.updatedAt || new Date().toISOString(),
+          nextAudit: row.reorderLevel ? `Reorder <= ${row.reorderLevel}` : (riskResponse?.data ? "Live Tracked" : "N/A"),
+        };
+      });
+
+      setStockData(mapped);
+      setLastUpdated(new Date().toISOString());
+    } catch (error) {
+      console.error("Failed to fetch stock data:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchStockData = async () => {
-      setLoading(true);
-
-      try {
-        // Simulate API call delay
-        await new Promise((resolve) => setTimeout(resolve, 800));
-
-        // More realistic mock data with actual warehouse scenarios
-        const mockData = [
-          {
-            id: "WH001-A1-1001",
-            productId: "1001",
-            productName: "Premium Widget X200",
-            sku: "PW-X200-BL",
-            warehouse: "WH001",
-            warehouseName: "Main Distribution Center",
-            zone: "A1",
-            zoneType: "High Value Storage",
-            totalQuantity: 150,
-            available: 120,
-            blocked: 30,
-            blockReasons: [
-              { reason: "Quality Hold", quantity: 15 },
-              { reason: "Customer Hold", quantity: 10 },
-              { reason: "Cycle Count", quantity: 5 },
-            ],
-            lastMovement: "2023-06-20T14:30:00Z",
-            nextAudit: "2023-07-15",
-          },
-          {
-            id: "WH001-B2-1002",
-            productId: "1002",
-            productName: "Industrial Gizmo Pro",
-            sku: "IG-PRO-45",
-            warehouse: "WH001",
-            warehouseName: "Main Distribution Center",
-            zone: "B2",
-            zoneType: "Bulk Storage",
-            totalQuantity: 450,
-            available: 420,
-            blocked: 30,
-            blockReasons: [{ reason: "Vendor Recall", quantity: 30 }],
-            lastMovement: "2023-06-20T09:15:00Z",
-            nextAudit: "2023-07-10",
-          },
-          {
-            id: "WH002-C3-2005",
-            productId: "2005",
-            productName: "Deluxe Component Kit",
-            sku: "DC-KIT-88",
-            warehouse: "WH002",
-            warehouseName: "North Regional Hub",
-            zone: "C3",
-            zoneType: "Assembly Zone",
-            totalQuantity: 88,
-            available: 50,
-            blocked: 38,
-            blockReasons: [
-              { reason: "Engineering Review", quantity: 25 },
-              { reason: "Safety Check", quantity: 13 },
-            ],
-            lastMovement: "2023-06-19T16:45:00Z",
-            nextAudit: "2023-07-05",
-          },
-          {
-            id: "WH003-D4-3001",
-            productId: "3001",
-            productName: "Basic Connector Pack",
-            sku: "BC-PACK-10",
-            warehouse: "WH003",
-            warehouseName: "South Logistics Center",
-            zone: "D4",
-            zoneType: "Fast Moving",
-            totalQuantity: 210,
-            available: 210,
-            blocked: 0,
-            blockReasons: [],
-            lastMovement: "2023-06-20T11:20:00Z",
-            nextAudit: "2023-07-20",
-          },
-        ];
-
-        setStockData(mockData);
-        setLastUpdated(new Date().toISOString());
-      } catch (error) {
-        console.error("Failed to fetch stock data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchStockData();
 
     // Set up polling for real-time updates (every 30 seconds)
@@ -152,7 +116,9 @@ const RealTimeStockReport = () => {
 
     // Show critical stock items (less than threshold% available)
     if (filters.criticalThreshold > 0) {
-      const availablePercent = (item.available / item.totalQuantity) * 100;
+      const availablePercent = item.totalQuantity > 0
+        ? (item.available / item.totalQuantity) * 100
+        : 0;
       if (availablePercent >= filters.criticalThreshold) {
         return false;
       }
@@ -173,7 +139,9 @@ const RealTimeStockReport = () => {
     0
   );
   const criticalItems = stockData.filter((item) => {
-    const availablePercent = (item.available / item.totalQuantity) * 100;
+    const availablePercent = item.totalQuantity > 0
+      ? (item.available / item.totalQuantity) * 100
+      : 0;
     return availablePercent < 10;
   }).length;
 
@@ -195,7 +163,7 @@ const RealTimeStockReport = () => {
             </div>
           </div>
           <button
-            onClick={() => window.location.reload()}
+            onClick={fetchStockData}
             className={`p-2 rounded-full ${
               loading ? "animate-spin" : ""
             } hover:bg-gray-100`}
@@ -423,9 +391,9 @@ const RealTimeStockReport = () => {
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {filteredData.map((item) => {
-                const availablePercent = Math.round(
-                  (item.available / item.totalQuantity) * 100
-                );
+                const availablePercent = item.totalQuantity > 0
+                  ? Math.min(100, Math.max(0, Math.round((item.available / item.totalQuantity) * 100)))
+                  : 0;
 
                 return (
                   <tr key={item.id} className="hover:bg-gray-50">

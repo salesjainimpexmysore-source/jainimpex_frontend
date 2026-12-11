@@ -1863,6 +1863,14 @@ class ApiService {
     return await this.axios.delete(`/stock-adjustments/${id}`);
   }
 
+  async approveStockAdjustment(id, data = {}) {
+    return await this.axios.patch(`/stock-adjustments/${id}/approve`, data);
+  }
+
+  async rejectStockAdjustment(id, data = {}) {
+    return await this.axios.patch(`/stock-adjustments/${id}/reject`, data);
+  }
+
   // Cheque Management Methods
   async getCheques(params = {}) {
     return await this.axios.get("/cheques", { params });
@@ -2123,6 +2131,10 @@ class ApiService {
 
   async updateCreditNote(id, data) {
     return await this.axios.put(`/credit-notes/${id}`, data);
+  }
+
+  async updateCreditNoteStatus(id, data) {
+    return await this.axios.patch(`/credit-notes/${id}/status`, data);
   }
 
   async deleteCreditNote(id) {

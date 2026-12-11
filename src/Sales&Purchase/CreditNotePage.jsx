@@ -130,11 +130,14 @@ const SearchableDropdown = ({
 
 const CreditNotePage = () => {
   const { user, isAuthenticated } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin' || user?.isSuperAdmin === true;
   
   // State management
   const [creditNotes, setCreditNotes] = useState([]);
   const [dealers, setDealers] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [returnItems, setReturnItems] = useState([]);
   const [selectedDealer, setSelectedDealer] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [filteredInvoices, setFilteredInvoices] = useState([]);
@@ -149,6 +152,7 @@ const CreditNotePage = () => {
     date: new Date().toISOString().split('T')[0],
     dealer: '',
     invoiceNo: '',
+    warehouseId: '',
     reason: '',
     amount: '',
     status: 'Pending',
@@ -235,10 +239,11 @@ const CreditNotePage = () => {
         limit: itemsPerPage
       };
       
-      const [creditNotesRes, dealersRes, invoicesRes] = await Promise.all([
+      const [creditNotesRes, dealersRes, invoicesRes, warehousesRes] = await Promise.all([
         apiService.getCreditNotes(params),
         apiService.getDealers({ limit: 2000 }),
-        apiService.getDealerInvoices({ limit: 1000 })
+        apiService.getDealerInvoices({ limit: 1000 }),
+        apiService.getWarehouses()
       ]);
 
       if (creditNotesRes && creditNotesRes.success) {
@@ -308,8 +313,12 @@ const CreditNotePage = () => {
       
       if (invoicesRes && invoicesRes.success) {
         setInvoices(invoicesRes.invoices || []);
-    } else {
+      } else {
         setInvoices([]);
+      }
+
+      if (warehousesRes && warehousesRes.success) {
+        setWarehouses(warehousesRes.data || []);
       }
       
     } catch (error) {
@@ -374,10 +383,11 @@ const CreditNotePage = () => {
       if (searchDealer) params.search = searchDealer;
       if (searchInvoice) params.search = searchInvoice;
       
-      const [creditNotesRes, dealersRes, invoicesRes] = await Promise.all([
+      const [creditNotesRes, dealersRes, invoicesRes, warehousesRes] = await Promise.all([
         apiService.getCreditNotes(params),
         apiService.getDealers({ limit: 2000 }),
-        apiService.getDealerInvoices({ limit: 1000 })
+        apiService.getDealerInvoices({ limit: 1000 }),
+        apiService.getWarehouses()
       ]);
 
       if (creditNotesRes && creditNotesRes.success) {
@@ -447,8 +457,12 @@ const CreditNotePage = () => {
       
       if (invoicesRes && invoicesRes.success) {
         setInvoices(invoicesRes.invoices || []);
-    } else {
+      } else {
         setInvoices([]);
+      }
+
+      if (warehousesRes && warehousesRes.success) {
+        setWarehouses(warehousesRes.data || []);
       }
       
     } catch (error) {
@@ -575,11 +589,34 @@ const CreditNotePage = () => {
     try {
       setLoading(true);
       
+      const hasSelectedReturnItems = returnItems.some((item) => Number(item.returnQty || 0) > 0);
+      if (hasSelectedReturnItems && !formData.warehouseId) {
+        alert('Please select the warehouse receiving the returned stock.');
+        setLoading(false);
+        return;
+      }
+
+      const selectedReturnPayload = returnItems
+        .filter((item) => Number(item.returnQty || 0) > 0)
+        .map((item) => ({
+          product: item.productId,
+          productName: item.productName,
+          productCode: item.productCode,
+          quantity: Number(item.returnQty),
+          unitPrice: item.unitPrice,
+          gst: item.gst,
+          reason: formData.reason
+        }));
+
       const creditNoteData = {
         originalInvoiceId: selectedInvoice._id,
         creditAmount: parseFloat(formData.amount),
         creditReason: formData.reason,
         status: formData.status,
+        ...(selectedReturnPayload.length > 0 ? {
+          items: selectedReturnPayload,
+          warehouseId: formData.warehouseId
+        } : {}),
         remarks: formData.remarks || '',
         internalNotes: formData.internalNotes || '',
         // Payment method is optional - only include if provided (for refunds)
@@ -597,6 +634,7 @@ const CreditNotePage = () => {
       date: new Date().toISOString().split('T')[0],
       dealer: '',
       invoiceNo: '',
+      warehouseId: '',
       reason: '',
       amount: '',
       status: 'Pending',
@@ -625,6 +663,7 @@ const CreditNotePage = () => {
     });
     setSelectedDealer('');
     setSelectedInvoice(null);
+    setReturnItems([]);
     // Clear search states
     setDealerSearch('');
     setInvoiceSearch('');
@@ -668,6 +707,42 @@ const CreditNotePage = () => {
     } catch (error) {
       console.error("Error updating credit note:", error);
       alert('Error updating credit note: ' + error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStatusChangeAction = async (note, nextStatus) => {
+    let reason = '';
+    if (nextStatus === 'Rejected' || nextStatus === 'Cancelled') {
+      reason = window.prompt(
+        `Enter reason to mark Credit Note ${note.creditNoteNumber} as ${nextStatus}:`,
+        ''
+      );
+      if (reason === null) return;
+      if (!reason.trim()) {
+        alert('Reason is required');
+        return;
+      }
+    } else if (!window.confirm(`Approve Credit Note ${note.creditNoteNumber} (₹${(note.creditAmount || 0).toLocaleString('en-IN')})?`)) {
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const response = await apiService.updateCreditNoteStatus(note._id || note.id, {
+        status: nextStatus,
+        ...(nextStatus === 'Rejected' ? { rejectionReason: reason } : {}),
+        ...(nextStatus === 'Cancelled' ? { cancellationReason: reason } : {})
+      });
+      if (response.success) {
+        await loadInitialDataWithFilters(currentPage);
+        alert(`Credit note marked as ${nextStatus} successfully!`);
+      } else {
+        alert(response.message || 'Failed to update status');
+      }
+    } catch (error) {
+      alert(error?.response?.data?.message || error.message || 'Error updating credit note status');
     } finally {
       setLoading(false);
     }
@@ -1183,6 +1258,7 @@ const CreditNotePage = () => {
                     <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full 
                       ${(note.status || 'Pending') === 'Approved' ? 'bg-green-100 text-green-800' : 
                         (note.status || 'Pending') === 'Rejected' ? 'bg-red-100 text-red-800' : 
+                        (note.status || 'Pending') === 'Cancelled' ? 'bg-gray-100 text-gray-800' : 
                         (note.status || 'Pending') === 'Partial' ? 'bg-blue-100 text-blue-800' :
                         'bg-yellow-100 text-yellow-800'}`}>
                       {note.status || 'Pending'}
@@ -1194,7 +1270,7 @@ const CreditNotePage = () => {
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                     <button 
                       onClick={() => handleView(note)}
-                      className="text-blue-600 hover:text-blue-900 mr-3"
+                      className="text-blue-600 hover:text-blue-900 mr-2"
                       title="View Details"
                     >
                       <svg className="w-5 h-5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1202,24 +1278,55 @@ const CreditNotePage = () => {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
                       </svg>
                     </button>
-                    <button 
-                      onClick={() => handleEdit(note)}
-                      className="text-indigo-600 hover:text-indigo-900 mr-3"
-                      title="Edit"
-                    >
-                      <svg className="w-5 h-5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
-                      </svg>
-                    </button>
-                    <button 
-                      onClick={() => handleDelete(note._id || note.id)}
-                      className="text-red-600 hover:text-red-900"
-                      title="Delete"
-                    >
-                      <svg className="w-5 h-5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                      </svg>
-                    </button>
+                    {['Pending', 'Partial'].includes(note.status || 'Pending') && (
+                      <>
+                        <button
+                          onClick={() => handleStatusChangeAction(note, 'Approved')}
+                          className="text-emerald-600 hover:text-emerald-900 mr-2"
+                          title="Approve Credit Note"
+                        >
+                          ✓
+                        </button>
+                        <button
+                          onClick={() => handleStatusChangeAction(note, 'Rejected')}
+                          className="text-orange-600 hover:text-orange-900 mr-2"
+                          title="Reject Credit Note"
+                        >
+                          ✕
+                        </button>
+                      </>
+                    )}
+                    {note.status === 'Approved' && (
+                      <button
+                        onClick={() => handleStatusChangeAction(note, 'Cancelled')}
+                        className="text-red-600 hover:text-red-900 mr-2"
+                        title="Cancel Approved Credit Note"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    {(note.status || 'Pending') === 'Pending' && (
+                      <>
+                        <button 
+                          onClick={() => handleEdit(note)}
+                          className="text-indigo-600 hover:text-indigo-900 mr-2"
+                          title="Edit"
+                        >
+                          <svg className="w-5 h-5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                          </svg>
+                        </button>
+                        <button 
+                          onClick={() => handleDelete(note._id || note.id)}
+                          className="text-red-600 hover:text-red-900"
+                          title="Delete"
+                        >
+                          <svg className="w-5 h-5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                          </svg>
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               )) : (
@@ -1369,11 +1476,14 @@ const CreditNotePage = () => {
                       }
                       setSelectedDealer(value);
                       setSelectedInvoice(null);
+                      setReturnItems([]);
 
                       if (value) {
-                        // Try different ways to match dealer ID
+                        // Exclude Draft, Cancelled, Rejected invoices
                         const dealerInvoices = invoices.filter(invoice => {
-                          // Check if dealer is stored as ObjectId string or object
+                          if (invoice.isDraft || ['Draft', 'Cancelled', 'Rejected'].includes(invoice.status)) {
+                            return false;
+                          }
                           let invoiceDealerId;
                           if (typeof invoice.dealer === 'object' && invoice.dealer !== null) {
                             invoiceDealerId = invoice.dealer._id;
@@ -1412,8 +1522,33 @@ const CreditNotePage = () => {
                         try {
                           const creditNotesRes = await apiService.getCreditNotesByInvoice(value);
                           const existingCreditNotes = creditNotesRes.success ? creditNotesRes.creditNotes : [];
-                          const totalCredits = existingCreditNotes.reduce((sum, note) => sum + note.creditAmount, 0);
-                          const remainingAmount = invoice.totalAmount - totalCredits;
+                          const totalCredits = creditNotesRes.activeCreditedAmount ?? existingCreditNotes
+                            .filter(note => ['Pending', 'Approved', 'Partial'].includes(note.status))
+                            .reduce((sum, note) => sum + Number(note.creditAmount || 0), 0);
+                          const remainingAmount = Math.max(0, (invoice.totalAmount || 0) - totalCredits);
+                          const returnedMap = creditNotesRes.returnedQuantities || {};
+                          const mappedReturnItems = (invoice.items || []).map((item) => {
+                            const pid = String(item.product?._id || item.product || '');
+                            const invoicedQty = Number(item.quantity || 0);
+                            const alreadyReturned = Number(returnedMap[pid] || 0);
+                            const maxReturnable = Math.max(0, invoicedQty - alreadyReturned);
+                            const invTotal = Number(item.totalAmount ?? item.totalPrice ?? 0);
+                            const effectiveRate = invoicedQty > 0 && invTotal > 0
+                              ? Math.round((invTotal / invoicedQty) * 100) / 100
+                              : Number(item.unitPrice || 0);
+                            return {
+                              productId: pid,
+                              productName: item.productName || item.product?.itemName || 'Product',
+                              productCode: item.productCode || item.product?.productCode || '',
+                              invoicedQty,
+                              alreadyReturned,
+                              maxReturnable,
+                              unitPrice: effectiveRate,
+                              gst: Number(item.gst || 0),
+                              returnQty: 0
+                            };
+                          });
+                          setReturnItems(mappedReturnItems);
                           
                       setFormData({
                         ...formData,
@@ -1423,6 +1558,7 @@ const CreditNotePage = () => {
                       });
                         } catch (error) {
                           console.error("Error fetching credit notes for invoice:", error);
+                          setReturnItems([]);
                           setFormData({
                             ...formData,
                             invoiceNo: invoice.invoiceNumber,
@@ -1430,6 +1566,8 @@ const CreditNotePage = () => {
                             remainingAmount: invoice.totalAmount
                           });
                         }
+                      } else {
+                        setReturnItems([]);
                       }
                     }}
                     placeholder="Search invoices..."
@@ -1480,11 +1618,97 @@ const CreditNotePage = () => {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
                         <option value="Pending">Pending</option>
-                        <option value="Approved">Approved</option>
-                        <option value="Rejected">Rejected</option>
+                        {isSuperAdmin && <option value="Approved">Approved</option>}
                         <option value="Partial">Partial</option>
                       </select>
                     </div>
+
+                    {selectedInvoice && returnItems.length > 0 && (
+                      <div className="md:col-span-2 border rounded-lg p-4 bg-gray-50">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-800">
+                              Returned Items (Optional — restores stock on approval)
+                            </h4>
+                            <p className="text-xs text-gray-500">
+                              Leave quantities at 0 for a monetary-only credit note.
+                            </p>
+                          </div>
+                          {returnItems.some((item) => Number(item.returnQty || 0) > 0) && (
+                            <div className="min-w-[220px]">
+                              <label className="block text-xs font-medium text-gray-700 mb-1">
+                                Return Receiving Warehouse *
+                              </label>
+                              <select
+                                value={formData.warehouseId}
+                                onChange={(e) => setFormData((prev) => ({ ...prev, warehouseId: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                                required
+                              >
+                                <option value="">Select Warehouse</option>
+                                {warehouses.map((wh) => (
+                                  <option key={wh._id} value={wh._id}>{wh.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="min-w-full text-xs bg-white border rounded">
+                            <thead className="bg-gray-100">
+                              <tr>
+                                <th className="px-3 py-2 text-left">Product</th>
+                                <th className="px-3 py-2 text-right">Invoiced</th>
+                                <th className="px-3 py-2 text-right">Avail Return</th>
+                                <th className="px-3 py-2 text-right">Rate (₹)</th>
+                                <th className="px-3 py-2 text-right">Return Qty</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                              {returnItems.map((item, idx) => (
+                                <tr key={`${item.productId}-${idx}`}>
+                                  <td className="px-3 py-2">
+                                    <div className="font-medium text-gray-800">{item.productName}</div>
+                                    <div className="text-gray-500">{item.productCode}</div>
+                                  </td>
+                                  <td className="px-3 py-2 text-right">{item.invoicedQty}</td>
+                                  <td className="px-3 py-2 text-right">{item.maxReturnable}</td>
+                                  <td className="px-3 py-2 text-right">₹{item.unitPrice.toLocaleString('en-IN')}</td>
+                                  <td className="px-3 py-2 text-right">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={item.maxReturnable}
+                                      value={item.returnQty}
+                                      disabled={item.maxReturnable <= 0}
+                                      onChange={(e) => {
+                                        const rawVal = parseInt(e.target.value, 10) || 0;
+                                        const clamped = Math.min(item.maxReturnable, Math.max(0, rawVal));
+                                        const nextItems = returnItems.map((it, i) =>
+                                          i === idx ? { ...it, returnQty: clamped } : it
+                                        );
+                                        setReturnItems(nextItems);
+                                        const autoTotal = nextItems.reduce(
+                                          (sum, it) => sum + Number(it.returnQty || 0) * Number(it.unitPrice || 0),
+                                          0
+                                        );
+                                        if (autoTotal > 0) {
+                                          setFormData((prev) => ({
+                                            ...prev,
+                                            amount: String(Math.round(autoTotal * 100) / 100)
+                                          }));
+                                        }
+                                      }}
+                                      className="w-20 px-2 py-1 text-right border border-gray-300 rounded"
+                                    />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                     
                     <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -1801,11 +2025,97 @@ const CreditNotePage = () => {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
                         <option value="Pending">Pending</option>
-                        <option value="Approved">Approved</option>
-                        <option value="Rejected">Rejected</option>
+                        {isSuperAdmin && <option value="Approved">Approved</option>}
                         <option value="Partial">Partial</option>
                       </select>
                     </div>
+
+                    {selectedInvoice && returnItems.length > 0 && (
+                      <div className="md:col-span-2 border rounded-lg p-4 bg-gray-50">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-800">
+                              Returned Items (Optional — restores stock on approval)
+                            </h4>
+                            <p className="text-xs text-gray-500">
+                              Leave quantities at 0 for a monetary-only credit note.
+                            </p>
+                          </div>
+                          {returnItems.some((item) => Number(item.returnQty || 0) > 0) && (
+                            <div className="min-w-[220px]">
+                              <label className="block text-xs font-medium text-gray-700 mb-1">
+                                Return Receiving Warehouse *
+                              </label>
+                              <select
+                                value={formData.warehouseId}
+                                onChange={(e) => setFormData((prev) => ({ ...prev, warehouseId: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                                required
+                              >
+                                <option value="">Select Warehouse</option>
+                                {warehouses.map((wh) => (
+                                  <option key={wh._id} value={wh._id}>{wh.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="min-w-full text-xs bg-white border rounded">
+                            <thead className="bg-gray-100">
+                              <tr>
+                                <th className="px-3 py-2 text-left">Product</th>
+                                <th className="px-3 py-2 text-right">Invoiced</th>
+                                <th className="px-3 py-2 text-right">Avail Return</th>
+                                <th className="px-3 py-2 text-right">Rate (₹)</th>
+                                <th className="px-3 py-2 text-right">Return Qty</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                              {returnItems.map((item, idx) => (
+                                <tr key={`${item.productId}-${idx}`}>
+                                  <td className="px-3 py-2">
+                                    <div className="font-medium text-gray-800">{item.productName}</div>
+                                    <div className="text-gray-500">{item.productCode}</div>
+                                  </td>
+                                  <td className="px-3 py-2 text-right">{item.invoicedQty}</td>
+                                  <td className="px-3 py-2 text-right">{item.maxReturnable}</td>
+                                  <td className="px-3 py-2 text-right">₹{item.unitPrice.toLocaleString('en-IN')}</td>
+                                  <td className="px-3 py-2 text-right">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={item.maxReturnable}
+                                      value={item.returnQty}
+                                      disabled={item.maxReturnable <= 0}
+                                      onChange={(e) => {
+                                        const rawVal = parseInt(e.target.value, 10) || 0;
+                                        const clamped = Math.min(item.maxReturnable, Math.max(0, rawVal));
+                                        const nextItems = returnItems.map((it, i) =>
+                                          i === idx ? { ...it, returnQty: clamped } : it
+                                        );
+                                        setReturnItems(nextItems);
+                                        const autoTotal = nextItems.reduce(
+                                          (sum, it) => sum + Number(it.returnQty || 0) * Number(it.unitPrice || 0),
+                                          0
+                                        );
+                                        if (autoTotal > 0) {
+                                          setFormData((prev) => ({
+                                            ...prev,
+                                            amount: String(Math.round(autoTotal * 100) / 100)
+                                          }));
+                                        }
+                                      }}
+                                      className="w-20 px-2 py-1 text-right border border-gray-300 rounded"
+                                    />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                     
                     <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Remaining Amount (₹)</label>

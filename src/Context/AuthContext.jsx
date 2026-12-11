@@ -462,10 +462,12 @@ export const AuthProvider = ({ children }) => {
   if (!user) return false;
   if (user.role === 'super_admin') return true;
   
-  // Check if user has the specific permission or wildcard access
+  // Check if user has the specific permission, wildcard, or bare module access (matches backend)
+  const moduleName = permission.split('.')[0];
   const hasAccess = user.permissions?.includes(permission) || 
                    user.permissions?.includes('*') ||
-                   user.permissions?.includes(`${permission.split('.')[0]}.*`);
+                   user.permissions?.includes(`${moduleName}.*`) ||
+                   user.permissions?.includes(moduleName);
   
   // Only log in development for debugging
   if (process.env.NODE_ENV === 'development') {

@@ -28,7 +28,9 @@ const ManualStockAdjustment = () => {
   const { user } = useAuth();
   
   // State management
-  const [activeTab, setActiveTab] = useState("create");
+  const isSuperAdmin = user?.role === 'super_admin' || user?.isSuperAdmin === true;
+  const [warehouseStockMap, setWarehouseStockMap] = useState({});
+  const [statusFilter, setStatusFilter] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
   const [viewingAdjustment, setViewingAdjustment] = useState(null);
@@ -83,7 +85,41 @@ const ManualStockAdjustment = () => {
     loadProducts();
     loadAdjustments();
     loadStats();
-  }, [currentPage, searchTerm]);
+  }, [currentPage, searchTerm, statusFilter]);
+
+  // Keep live warehouse stock synchronized for item currentStock preview
+  useEffect(() => {
+    let active = true;
+    const fetchWarehouseStock = async () => {
+      if (!formData.warehouseId) {
+        setWarehouseStockMap({});
+        return;
+      }
+      try {
+        const res = await apiService.getStock({ warehouseId: formData.warehouseId, limit: 1000 });
+        if (!active || !res?.success) return;
+        const map = {};
+        for (const row of res.data || []) {
+          const pid = row.productId?._id || row.productId;
+          if (pid) {
+            map[String(pid)] = Number(row.netStock ?? row.currentStock ?? 0);
+          }
+        }
+        setWarehouseStockMap(map);
+        setFormData((prev) => ({
+          ...prev,
+          items: prev.items.map((item) => ({
+            ...item,
+            currentStock: map[String(item.productId)] ?? 0
+          }))
+        }));
+      } catch (err) {
+        console.error('Error loading warehouse stock:', err);
+      }
+    };
+    fetchWarehouseStock();
+    return () => { active = false; };
+  }, [formData.warehouseId]);
 
   const loadWarehouses = async () => {
     try {
@@ -113,7 +149,8 @@ const ManualStockAdjustment = () => {
       const params = {
         page: currentPage,
         limit,
-        search: searchTerm
+        search: searchTerm,
+        ...(statusFilter ? { status: statusFilter } : {})
       };
       
       const response = await apiService.getStockAdjustments(params);
@@ -190,7 +227,6 @@ const ManualStockAdjustment = () => {
       }
       const adjustmentData = {
         ...formData,
-        createdBy: user._id,
         adjustmentDate: new Date().toISOString(),
         idempotencyKey: adjustmentRequestKeyRef.current
       };
@@ -198,7 +234,13 @@ const ManualStockAdjustment = () => {
       const response = await apiService.createStockAdjustment(adjustmentData);
       
       if (response.success) {
-        alert("Stock adjustment created successfully!");
+        alert(
+          response.message || (
+            isSuperAdmin
+              ? "Stock adjustment created and applied successfully!"
+              : "Stock adjustment submitted for Super Admin approval!"
+          )
+        );
         resetForm();
         setShowCreateModal(false);
         loadAdjustments();
@@ -208,7 +250,7 @@ const ManualStockAdjustment = () => {
       }
     } catch (error) {
       console.error('Error creating adjustment:', error);
-      alert("Error creating stock adjustment. Please try again.");
+      alert(error?.response?.data?.message || "Error creating stock adjustment. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -225,19 +267,31 @@ const ManualStockAdjustment = () => {
     setSelectedProducts([]);
   };
 
-  const addProductToAdjustment = (product) => {
+  const addProductToAdjustment = async (product) => {
     const existingItem = formData.items.find(item => item.productId === product._id);
     
     if (existingItem) {
       alert("Product already added to adjustment");
       return;
     }
+
+    let liveStock = warehouseStockMap[String(product._id)] ?? 0;
+    if (formData.warehouseId && !(String(product._id) in warehouseStockMap)) {
+      try {
+        const res = await apiService.getProductStock(product._id, { warehouseId: formData.warehouseId });
+        if (res?.success && res?.data?.currentStock !== undefined) {
+          liveStock = Number(res.data.currentStock || 0);
+        }
+      } catch (err) {
+        console.error('Error fetching product live stock:', err);
+      }
+    }
     
     const newItem = {
       productId: product._id,
       productCode: product.productCode,
       itemName: product.itemName,
-      currentStock: 0, // Will be fetched from backend
+      currentStock: liveStock,
       quantity: 1,
       unitPrice: product.unitPrice || 0,
       remarks: ""
@@ -270,6 +324,74 @@ const ManualStockAdjustment = () => {
           : item
       )
     }));
+  };
+
+  const handleApproveAdjustment = async (adjustment) => {
+    if (!window.confirm(`Approve adjustment ${adjustment.adjustmentNo} and apply stock changes?`)) return;
+    try {
+      const response = await apiService.approveStockAdjustment(adjustment._id);
+      if (response.success) {
+        alert(response.message || 'Stock adjustment approved and applied.');
+        setShowViewModal(false);
+        loadAdjustments();
+        loadStats();
+      } else {
+        alert(response.message || 'Failed to approve adjustment');
+      }
+    } catch (error) {
+      alert(error?.response?.data?.message || 'Error approving adjustment');
+    }
+  };
+
+  const handleRejectAdjustment = async (adjustment) => {
+    const rejectionReason = window.prompt(`Enter reason for rejecting ${adjustment.adjustmentNo}:`, '');
+    if (rejectionReason === null) return;
+    if (!rejectionReason.trim()) {
+      alert('Rejection reason is required');
+      return;
+    }
+    try {
+      const response = await apiService.rejectStockAdjustment(adjustment._id, { rejectionReason });
+      if (response.success) {
+        alert(response.message || 'Stock adjustment rejected.');
+        setShowViewModal(false);
+        loadAdjustments();
+        loadStats();
+      } else {
+        alert(response.message || 'Failed to reject adjustment');
+      }
+    } catch (error) {
+      alert(error?.response?.data?.message || 'Error rejecting adjustment');
+    }
+  };
+
+  const handleExportAdjustments = () => {
+    if (!adjustments.length) {
+      alert('No adjustments to export');
+      return;
+    }
+    const headers = ['Adjustment No', 'Date', 'Warehouse', 'Type', 'Status', 'Reason', 'Items Count', 'Created By'];
+    const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const rows = adjustments.map((adj) => [
+      adj.adjustmentNo,
+      adj.adjustmentDate ? new Date(adj.adjustmentDate).toLocaleDateString() : '',
+      adj.warehouseId?.name || '',
+      adj.adjustmentType || '',
+      adj.status || 'Completed',
+      adj.reason || '',
+      adj.items?.length || 0,
+      adj.createdBy?.name || ''
+    ].map(escapeCell).join(','));
+    const csvContent = `\uFEFF${headers.map(escapeCell).join(',')}\n${rows.join('\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `stock-adjustments-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const updateItemRemarks = (productId, remarks) => {
@@ -612,6 +734,11 @@ const ManualStockAdjustment = () => {
           </div>
 
           {/* Action Buttons */}
+          {!isSuperAdmin && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800">
+              Adjustments created by your account are submitted as <strong>Pending</strong> and require Super Admin approval before stock quantities change.
+            </div>
+          )}
           <div className="flex justify-end gap-3">
             <button
               type="button"
@@ -637,7 +764,7 @@ const ManualStockAdjustment = () => {
               ) : (
                 <>
                   <Save className="w-4 h-4" />
-                  Create Adjustment
+                  {isSuperAdmin ? 'Create Adjustment' : 'Submit for Approval'}
                 </>
               )}
             </button>
@@ -740,8 +867,21 @@ const ManualStockAdjustment = () => {
           </div>
           
           <div className="flex items-center gap-3">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">All Statuses</option>
+              <option value="Pending">Pending Approval ({stats.pendingAdjustments || 0})</option>
+              <option value="Completed">Completed</option>
+              <option value="Rejected">Rejected</option>
+            </select>
             <button
-              onClick={() => {/* Export functionality */}}
+              onClick={handleExportAdjustments}
               className="flex items-center gap-2 px-4 py-2 text-green-600 bg-green-50 rounded-lg hover:bg-green-100"
             >
               <Download size={16} />
@@ -783,6 +923,9 @@ const ManualStockAdjustment = () => {
                   Created By
                 </th>
                 <th className="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">
+                  Status
+                </th>
+                <th className="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">
                   Actions
                 </th>
               </tr>
@@ -790,7 +933,7 @@ const ManualStockAdjustment = () => {
             <tbody className="bg-white divide-y divide-gray-200">
               {adjustments.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="px-6 py-8 text-center text-gray-500">
+                  <td colSpan="9" className="px-6 py-8 text-center text-gray-500">
                     {loading ? 'Loading...' : 'No adjustments found'}
                   </td>
                 </tr>
@@ -828,17 +971,48 @@ const ManualStockAdjustment = () => {
                     <td className="px-6 py-4 text-sm text-gray-500">
                       {adjustment.createdBy?.name}
                     </td>
+                    <td className="px-6 py-4">
+                      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                        adjustment.status === 'Pending'
+                          ? 'bg-amber-100 text-amber-800'
+                          : adjustment.status === 'Rejected'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-green-100 text-green-800'
+                      }`}>
+                        {adjustment.status || 'Completed'}
+                      </span>
+                    </td>
                     <td className="px-6 py-4 text-sm font-medium">
-                      <button
-                        onClick={() => {
-                          setViewingAdjustment(adjustment);
-                          setShowViewModal(true);
-                        }}
-                        className="text-blue-600 hover:text-blue-900"
-                        title="View Details"
-                      >
-                        <Eye size={16} />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            setViewingAdjustment(adjustment);
+                            setShowViewModal(true);
+                          }}
+                          className="text-blue-600 hover:text-blue-900"
+                          title="View Details"
+                        >
+                          <Eye size={16} />
+                        </button>
+                        {isSuperAdmin && adjustment.status === 'Pending' && (
+                          <>
+                            <button
+                              onClick={() => handleApproveAdjustment(adjustment)}
+                              className="text-green-600 hover:text-green-800"
+                              title="Approve Adjustment"
+                            >
+                              <CheckCircle2 size={16} />
+                            </button>
+                            <button
+                              onClick={() => handleRejectAdjustment(adjustment)}
+                              className="text-red-600 hover:text-red-800"
+                              title="Reject Adjustment"
+                            >
+                              <X size={16} />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -916,6 +1090,16 @@ const ManualStockAdjustment = () => {
                     <span className="font-medium">Total Items:</span>
                     <span className="font-bold">{viewingAdjustment.items?.length || 0}</span>
                   </div>
+                  <div className="flex justify-between">
+                    <span className="font-medium">Status:</span>
+                    <span className="font-semibold">{viewingAdjustment.status || 'Completed'}</span>
+                  </div>
+                  {viewingAdjustment.rejectionReason && (
+                    <div>
+                      <span className="font-medium text-red-700">Rejection Reason:</span>
+                      <p className="text-sm text-red-600 mt-1">{viewingAdjustment.rejectionReason}</p>
+                    </div>
+                  )}
                   {viewingAdjustment.remarks && (
                     <div>
                       <span className="font-medium">Remarks:</span>
@@ -973,7 +1157,23 @@ const ManualStockAdjustment = () => {
               </div>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-3">
+              {isSuperAdmin && viewingAdjustment.status === 'Pending' && (
+                <>
+                  <button
+                    onClick={() => handleApproveAdjustment(viewingAdjustment)}
+                    className="px-5 py-3 text-white bg-green-600 rounded-lg hover:bg-green-700 font-medium"
+                  >
+                    Approve & Apply
+                  </button>
+                  <button
+                    onClick={() => handleRejectAdjustment(viewingAdjustment)}
+                    className="px-5 py-3 text-white bg-red-600 rounded-lg hover:bg-red-700 font-medium"
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
               <button
                 onClick={() => setShowViewModal(false)}
                 className="px-6 py-3 text-gray-600 bg-gray-200 rounded-lg hover:bg-gray-300 font-medium"

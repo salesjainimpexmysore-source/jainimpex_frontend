@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Search,
   Plus,
@@ -1724,8 +1724,8 @@ const SupplierInvoice = () => {
               appliedDiscounts: item.appliedDiscounts || [],
               subtotal: itemSubtotal,
               totalPrice: afterAllDiscounts,
-              warehouseId: item.warehouseId?._id || item.warehouseId,
-              warehouseName: item.warehouseName || '',
+              warehouseId: item.warehouseId?._id || item.warehouseId || selectedGRN?.warehouseId?._id || selectedGRN?.warehouseId,
+              warehouseName: item.warehouseName || selectedGRN?.warehouseId?.name || '',
               billQuantity: qty,
               supplierPrice: supplierBillTotal || null,
               supplierBillAmount: supplierBillTotal || null,
@@ -1881,8 +1881,8 @@ const SupplierInvoice = () => {
               appliedDiscounts: item.appliedDiscounts || [],
               subtotal: itemSubtotal,
               totalPrice: itemTotal,
-              warehouseId: item.warehouseId?._id || item.warehouseId,
-              warehouseName: item.warehouseName || '',
+              warehouseId: item.warehouseId?._id || item.warehouseId || selectedGRN?.warehouseId?._id || selectedGRN?.warehouseId,
+              warehouseName: item.warehouseName || selectedGRN?.warehouseId?.name || '',
               billQuantity: qty,
               supplierPrice: supplierBillTotal || null,
               supplierBillAmount: supplierBillTotal || null,
@@ -3401,6 +3401,20 @@ const SupplierInvoice = () => {
                         {viewInvoice.paymentStatus}
                       </span>
                     </div>
+                    <div className="flex justify-between">
+                      <span className="text-sm font-medium text-gray-600">Created By:</span>
+                      <span className="text-sm font-medium text-gray-900">
+                        {viewInvoice.createdBy?.name || viewInvoice.createdBy?.email || 'N/A'}
+                      </span>
+                    </div>
+                    {viewInvoice.approvedBy && (
+                      <div className="flex justify-between">
+                        <span className="text-sm font-medium text-gray-600">Approved By:</span>
+                        <span className="text-sm font-medium text-emerald-700">
+                          {viewInvoice.approvedBy?.name || viewInvoice.approvedBy?.email || 'N/A'}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -3736,7 +3750,6 @@ const SupplierInvoice = () => {
                 <ul className="text-sm text-blue-800 space-y-1">
                   <li>• Benefits are automatically credited to your account</li>
                   <li>• You can view all applied schemes in the Purchasing Points section</li>
-                  <li>• Extra quantities will be added to your inventory</li>
                   <li>• Points can be redeemed for future purchases</li>
                 </ul>
               </div>

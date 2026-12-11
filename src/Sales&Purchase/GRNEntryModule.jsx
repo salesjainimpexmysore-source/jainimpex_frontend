@@ -459,6 +459,16 @@ const GRNEntryModule = () => {
           [...manuallyPositionedItemKeysRef.current].filter(key => survivingKeys.has(key))
         );
 
+        const distinctWarehouses = new Set(
+          updated
+            .map((po) => po.warehouseId?._id || po.warehouseId)
+            .filter(Boolean)
+            .map(String)
+        );
+        if (distinctWarehouses.size > 1) {
+          alert('Warning: Selected Purchase Orders belong to different warehouses. A single GRN can only receive into one warehouse.');
+        }
+
         return {
           ...prev,
           poId: updated[0]._id,
@@ -613,6 +623,14 @@ const GRNEntryModule = () => {
     const selectedPOs = getSelectedPOs();
     if (selectedPOs.length === 0 || !formData.warehouseId || !formData.items.length) {
       alert("Please select PO(s) and fill all required fields!");
+      return;
+    }
+
+    const distinctWarehouses = new Set(
+      selectedPOs.map((po) => po.warehouseId?._id || po.warehouseId).filter(Boolean).map(String)
+    );
+    if (distinctWarehouses.size > 1) {
+      alert("Selected Purchase Orders belong to different warehouses. Please create separate GRNs per warehouse.");
       return;
     }
 

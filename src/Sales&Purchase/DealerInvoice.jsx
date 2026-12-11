@@ -6093,6 +6093,34 @@ const DealerInvoice = () => {
                   ))}
                 </div>
 
+                {/* Audit Trail (Created By / Approved By) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                    <div className="text-xs text-gray-500 mb-1">Created By</div>
+                    <div className="font-semibold text-sm text-gray-900">
+                      {inv.createdBy?.name || inv.createdBy?.email || 'N/A'}
+                    </div>
+                    {inv.createdAt && (
+                      <div className="text-xs text-gray-400 mt-0.5">
+                        {new Date(inv.createdAt).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                  {inv.approvedBy && (
+                    <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+                      <div className="text-xs text-emerald-700 mb-1">Approved By</div>
+                      <div className="font-semibold text-sm text-emerald-900">
+                        {inv.approvedBy?.name || inv.approvedBy?.email || 'N/A'}
+                      </div>
+                      {inv.approvedAt && (
+                        <div className="text-xs text-emerald-600 mt-0.5">
+                          {new Date(inv.approvedAt).toLocaleString()}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 {/* Linked SO */}
                 {(inv.salesOrderNumber || inv.salesOrder?.orderNumber) && (
                   <div className="flex items-center gap-3 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">

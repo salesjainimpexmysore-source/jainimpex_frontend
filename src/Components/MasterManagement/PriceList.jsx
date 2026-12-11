@@ -31,6 +31,7 @@ const PriceList = () => {
   const [brand, setBrand] = useState("");
   const [category, setCategory] = useState("");
   const [subcategory, setSubcategory] = useState("");
+  const [sortBy, setSortBy] = useState("name_asc");
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -104,6 +105,7 @@ const PriceList = () => {
         brand: brand || undefined,
         category: category || undefined,
         subcategory: subcategory || undefined,
+        sortBy: sortBy || undefined,
       });
       if (res.success) {
         setItems(res.data || []);
@@ -116,7 +118,7 @@ const PriceList = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, debouncedSearch, brand, category, subcategory]);
+  }, [page, limit, debouncedSearch, brand, category, subcategory, sortBy]);
 
   useEffect(() => {
     fetchPriceList();
@@ -160,6 +162,7 @@ const PriceList = () => {
     setSubcategory("");
     setSearch("");
     setDebouncedSearch("");
+    setSortBy("name_asc");
     setPage(1);
   };
 
@@ -280,7 +283,7 @@ const PriceList = () => {
 
   // ----- Reusable filter controls (used inline + in modal) -----
   const FilterControls = ({ stacked = false }) => (
-    <div className={stacked ? "space-y-4" : "grid grid-cols-1 md:grid-cols-4 gap-3"}>
+    <div className={stacked ? "space-y-4" : "grid grid-cols-1 md:grid-cols-5 gap-3"}>
       <div>
         <label className="block text-xs font-medium text-gray-600 mb-1">Brand</label>
         <select
@@ -320,6 +323,20 @@ const PriceList = () => {
           {filteredSubcategories.map((s) => (
             <option key={s._id} value={s._id}>{s.name}</option>
           ))}
+        </select>
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-gray-600 mb-1">Sort By</label>
+        <select
+          value={sortBy}
+          onChange={(e) => { setSortBy(e.target.value); setPage(1); }}
+          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="name_asc">Name: A → Z</option>
+          <option value="name_desc">Name: Z → A</option>
+          <option value="mrp_asc">MRP: Low → High</option>
+          <option value="mrp_desc">MRP: High → Low</option>
+          <option value="code_asc">Product Code: A → Z</option>
         </select>
       </div>
       <div className="flex items-end">

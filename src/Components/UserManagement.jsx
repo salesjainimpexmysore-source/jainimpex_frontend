@@ -353,6 +353,7 @@ const UserManagement = () => {
         search: searchTerm,
         ...(statusFilter !== "All" && { status: statusFilter }),
         ...(roleFilter !== "All" && { role: roleFilter }),
+        ...(!showDealerUsers && roleFilter === "All" && { excludeRole: 'dealer' }),
         ...(startDate && { startDate }),
         ...(endDate && { endDate }),
       };
@@ -408,6 +409,7 @@ const UserManagement = () => {
         search: searchTerm,
         ...(statusFilter !== "All" && { status: statusFilter }),
         ...(roleFilter !== "All" && { role: roleFilter }),
+        ...(!showDealerUsers && roleFilter === "All" && { excludeRole: 'dealer' }),
         ...(startDate && { startDate }),
         ...(endDate && { endDate }),
       };
@@ -905,18 +907,9 @@ const UserModal = ({
     setFormData(prev => ({
       ...prev,
       permissions: checked
-        ? [...prev.permissions, permissionId]
+        ? [...new Set([...prev.permissions, permissionId])]
         : prev.permissions.filter(p => p !== permissionId)
     }));
-      if (checked) {
-    const modulePermission = `${permissionId.split('.')[0]}.management`;
-    if (!formData.permissions.includes(modulePermission)) {
-      setFormData(prev => ({
-        ...prev,
-        permissions: [...prev.permissions, modulePermission]
-      }));
-    }
-  }
   };
 
   const handleCategoryToggle = (category, checked) => {
