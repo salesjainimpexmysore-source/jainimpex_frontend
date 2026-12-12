@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./Context/AuthContext";
 import IdleLogout from "./Components/IdleLogout";
+import SessionExpiredModal from "./Components/SessionExpiredModal";
 import Layout from "./Components/Layout";
 import Login from "./Components/Login";
 import CompanySelection from "./Components/CompanySelection";
@@ -1055,6 +1056,7 @@ const App = () => {
     <AuthProvider>
       <Router>
         <IdleLogout />
+        <SessionExpiredModal />
         <AppContent />
       </Router>
     </AuthProvider>

@@ -103,7 +103,22 @@ class ApiService {
         } else if (error.response) {
           errorMessage = error.response.data?.message || error.message;
           if (error.response.status === 401) {
-            this.setToken(null);
+            const reqUrl = error.config?.url || "";
+            const isAuthAttempt =
+              reqUrl.includes("/auth/login") || reqUrl.includes("/auth/logout");
+            if (!isAuthAttempt) {
+              this.setToken(null);
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(
+                  new CustomEvent("session-expired", {
+                    detail: {
+                      message: errorMessage,
+                      anotherDevice: errorMessage.toLowerCase().includes("another device"),
+                    },
+                  })
+                );
+              }
+            }
           }
         } else if (error.request) {
           errorMessage = "No response from server. Please try again.";
@@ -1814,6 +1829,16 @@ class ApiService {
   // Stock Management Methods
   async getStock(params = {}) {
     return await this.axios.get("/stock", { params, timeout: 60000 });
+  }
+
+  async getStockByProducts(productIds = []) {
+    return await this.axios.post("/stock/by-products", { productIds }, { timeout: 15000 });
+  }
+
+  getStockStreamUrl() {
+    const token = sessionStorage.getItem('token') || this.token;
+    if (!token) return null;
+    return `${API_BASE_URL}/stock/stream?token=${encodeURIComponent(token)}`;
   }
 
   async getStockHistory(productId, params = {}) {

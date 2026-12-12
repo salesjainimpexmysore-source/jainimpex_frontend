@@ -1041,6 +1041,12 @@ const SalesOrderDashboard = () => {
     if (modalDataLoadedRef.current) {
       setModalDataReady(true)
       setModalDataError('')
+      // Refresh live stock in the background whenever the modal reopens so cached stock is never stale
+      fetchCompleteStockSummary(params => apiService.getStock(params))
+        .then(stockRes => {
+          if (stockRes?.success) setAllStockData(stockRes.data || [])
+        })
+        .catch(() => {})
       return Promise.resolve(true)
     }
     if (modalDataLoadingPromiseRef.current) {
@@ -1129,6 +1135,84 @@ const SalesOrderDashboard = () => {
     })
     return request
   }, [])
+
+  // Keep latest cart products in a ref for live stock alerts without re-subscribing SSE
+  const latestFormProductsRef = useRef([])
+  useEffect(() => {
+    latestFormProductsRef.current = formData.products || []
+  }, [formData.products])
+
+  // Real-time stock subscription (SSE) while the Create/Edit Sales Order modal is open
+  useEffect(() => {
+    if (!showModal) return
+    const streamUrl = apiService.getStockStreamUrl()
+    if (!streamUrl || typeof EventSource === 'undefined') return
+
+    const es = new EventSource(streamUrl)
+    const pendingIds = new Set()
+    let debounceTimer = null
+
+    const flushStockRefresh = async () => {
+      if (pendingIds.size === 0) return
+      const idsToFetch = [...pendingIds]
+      pendingIds.clear()
+      try {
+        const res = await apiService.getStockByProducts(idsToFetch)
+        if (!res?.success) return
+        const refreshedSet = new Set((res.productIds || idsToFetch).map(String))
+        const freshRows = res.data || []
+
+        setAllStockData(prev => {
+          const kept = prev.filter(s => {
+            const sid = (s.productId?._id || s.productId || s.product?._id || s.product || s._id)?.toString()
+            return !sid || !refreshedSet.has(sid)
+          })
+          return [...kept, ...freshRows]
+        })
+
+        // Warn immediately if an item currently in the user's cart dropped below entered quantity
+        const currentCart = latestFormProductsRef.current || []
+        const shortages = []
+        for (const item of currentCart) {
+          const pid = (typeof item.productId === 'object' ? item.productId?._id : item.productId)?.toString()
+          if (!pid || !refreshedSet.has(pid)) continue
+          const totalFresh = freshRows
+            .filter(r => r.productId?.toString() === pid)
+            .reduce((sum, r) => sum + Math.max(0, Number(r.netStock ?? 0)), 0)
+          const reqQty = Number(item.quantity || 0)
+          if (reqQty > 0 && totalFresh < reqQty) {
+            shortages.push(`${item.productName || item.name || 'Product'} (now ${totalFresh} available, you entered ${reqQty})`)
+          }
+        }
+        if (shortages.length > 0) {
+          showDashboardAlert(`Live stock updated by another order/transaction: ${shortages.join(', ')}`)
+        }
+      } catch (err) {
+        console.error('Live stock refresh error:', err)
+      }
+    }
+
+    es.addEventListener('stock-updated', (event) => {
+      try {
+        const payload = JSON.parse(event.data || '{}')
+        const ids = Array.isArray(payload.productIds) ? payload.productIds : []
+        ids.forEach(id => {
+          if (id) pendingIds.add(String(id))
+        })
+        if (pendingIds.size > 0) {
+          clearTimeout(debounceTimer)
+          debounceTimer = setTimeout(flushStockRefresh, 150)
+        }
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    })
+
+    return () => {
+      clearTimeout(debounceTimer)
+      es.close()
+    }
+  }, [showModal, showDashboardAlert])
 
   // Legacy function for backward compatibility
   const loadInitialData = useCallback(async (page = 1) => {
