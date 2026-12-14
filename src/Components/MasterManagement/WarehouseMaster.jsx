@@ -13,7 +13,8 @@ import {
   Popconfirm,
   Row,
   Col,
-  Divider
+  Divider,
+  Switch
 } from "antd";
 import { 
   PlusOutlined, 
@@ -125,22 +126,21 @@ const WarehouseMaster = () => {
       title: 'Status',
       dataIndex: 'status',
       key: 'status',
-      width: 100,
-      render: (status) => {
-        if (!status) {
-          return <Tag color="gray">N/A</Tag>;
-        }
-        return (
-          <Tag 
+      width: 140,
+      render: (status, record) => (
+        <Space size={4} wrap>
+          <Tag
             color={
-              status === 'active' ? 'green' : 
+              !status ? 'gray' :
+              status === 'active' ? 'green' :
               status === 'inactive' ? 'red' : 'orange'
             }
           >
-            {status.toUpperCase()}
+            {status ? status.toUpperCase() : 'N/A'}
           </Tag>
-        );
-      }
+          {record.isDefault && <Tag color="blue">DEFAULT</Tag>}
+        </Space>
+      )
     },
     {
       title: 'Actions',
@@ -196,7 +196,8 @@ const WarehouseMaster = () => {
         city: values.city,
         state: values.state,
         pincode: values.pincode,
-        country: values.country || "India"
+        country: values.country || "India",
+        isDefault: Boolean(values.isDefault)
       };
 
       if (selectedWarehouse) {
@@ -236,7 +237,8 @@ const WarehouseMaster = () => {
       city: warehouse.address?.city,
       state: warehouse.address?.state,
       pincode: warehouse.address?.pincode,
-      country: warehouse.address?.country || 'India'
+      country: warehouse.address?.country || 'India',
+      isDefault: Boolean(warehouse.isDefault)
     });
     setIsModalVisible(true);
   };
@@ -553,6 +555,15 @@ const WarehouseMaster = () => {
                 <Option value="inactive">Inactive</Option>
                 <Option value="maintenance">Maintenance</Option>
               </Select>
+            </Form.Item>
+
+            <Form.Item
+              label="Default Warehouse"
+              name="isDefault"
+              valuePropName="checked"
+              extra="Automatically selected in Credit Notes & return forms (or when only 1 warehouse exists)."
+            >
+              <Switch checkedChildren="Default" unCheckedChildren="No" />
             </Form.Item>
 
             <Form.Item className="mb-0 text-right">

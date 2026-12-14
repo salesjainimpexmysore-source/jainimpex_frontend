@@ -26,6 +26,7 @@ import {
   Statistic,
   Avatar,
   Alert,
+  Switch,
 } from "antd";
 import {
   PlusOutlined,
@@ -1534,6 +1535,7 @@ const DealerMaster = () => {
 
       form.setFieldsValue({
         ...dealer,
+        appAccess: dealer.appAccess !== false,
         dealerCategory: dealerCategoryIds[0],
         dealerType: dealer.dealerType,
         regionId,
@@ -1719,6 +1721,7 @@ const DealerMaster = () => {
           }
           
           values.creditLimit = Number(values.creditLimit);
+          values.appAccess = Boolean(values.appAccess);
           if (currentDealer) {
             // Opening balances are creation-only; never send preserved form metadata on updates.
             delete values.openingBalance;
@@ -2357,6 +2360,21 @@ const DealerMaster = () => {
       onFilter: (value, record) => record.isActive === value,
     },
     {
+      title: "App Access",
+      dataIndex: "appAccess",
+      key: "appAccess",
+      render: (val) => (
+        <Tag color={val !== false ? "green" : "default"}>
+          {val !== false ? "Enabled" : "Disabled"}
+        </Tag>
+      ),
+      filters: [
+        { text: "Enabled", value: true },
+        { text: "Disabled", value: false },
+      ],
+      onFilter: (value, record) => (record.appAccess !== false) === value,
+    },
+    {
       title: "Created At",
       dataIndex: "createdAt",
       key: "createdAt",
@@ -2884,6 +2902,21 @@ const DealerMaster = () => {
                             showDropdown={showDealerTypeDropdown}
                             setShowDropdown={setShowDealerTypeDropdown}
                             required
+                          />
+                        </Form.Item>
+                      </Col>
+
+                      <Col span={12}>
+                        <Form.Item
+                          name="appAccess"
+                          label="Dealer App Access"
+                          valuePropName="checked"
+                          initialValue={false}
+                          extra="Turn ON only if this dealer should be allowed to log in to the Dealer App."
+                        >
+                          <Switch
+                            checkedChildren="Enabled"
+                            unCheckedChildren="Disabled"
                           />
                         </Form.Item>
                       </Col>

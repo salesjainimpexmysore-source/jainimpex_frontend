@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import apiService from '../services/api.js';
 import { useAuth } from '../Context/AuthContext.jsx';
 import { downloadExcelWithLogging } from '../utils/downloadLogger.js';
 
-// SearchableDropdown Component
+// SearchableDropdown Component with keyboard navigation (ArrowUp/Down, Enter, Esc, Tab)
 const SearchableDropdown = ({ 
   options, 
   value, 
@@ -18,14 +18,34 @@ const SearchableDropdown = ({
   showDropdown,
   setShowDropdown
 }) => {
-  const filteredOptions = useMemo(() => 
-    options.filter(option =>
-      option.name?.toLowerCase().includes(searchValue.toLowerCase()) ||
-      option.invoiceNumber?.toLowerCase().includes(searchValue.toLowerCase()) ||
-      option.code?.toLowerCase().includes(searchValue.toLowerCase()) ||
-      option.dealer?.name?.toLowerCase().includes(searchValue.toLowerCase())
-    ), [options, searchValue]
-  );
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(50);
+  const listRef = useRef(null);
+
+  const filteredOptions = useMemo(() => {
+    const q = (searchValue || '').toLowerCase();
+    return options.filter(option =>
+      option.name?.toLowerCase().includes(q) ||
+      option.itemName?.toLowerCase().includes(q) ||
+      option.productCode?.toLowerCase().includes(q) ||
+      option.invoiceNumber?.toLowerCase().includes(q) ||
+      option.code?.toLowerCase().includes(q) ||
+      option.dealer?.name?.toLowerCase().includes(q)
+    );
+  }, [options, searchValue]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+    setVisibleCount(50);
+  }, [searchValue, showDropdown]);
+
+  useEffect(() => {
+    if (!showDropdown || !listRef.current) return;
+    const el = listRef.current.children[highlightedIndex];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex, showDropdown]);
 
   const handleInputChange = useCallback((e) => {
     onSearchChange(e.target.value);
@@ -37,13 +57,57 @@ const SearchableDropdown = ({
   }, [setShowDropdown]);
 
   const handleOptionClick = useCallback((option) => {
-    onChange(option._id);
-    onSearchChange(option.name || option.invoiceNumber);
+    onChange(option._id, option);
+    onSearchChange(option.name || option.itemName || option.invoiceNumber || '');
     setShowDropdown(false);
   }, [onChange, onSearchChange, setShowDropdown]);
 
+  const handleKeyDown = useCallback((e) => {
+    if (disabled) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!showDropdown) {
+        setShowDropdown(true);
+      } else if (filteredOptions.length > 0) {
+        setHighlightedIndex((prev) => {
+          const next = Math.min(filteredOptions.length - 1, prev + 1);
+          if (next >= visibleCount) {
+            setVisibleCount((vc) => Math.min(filteredOptions.length, vc + 50));
+          }
+          return next;
+        });
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (showDropdown && filteredOptions.length > 0) {
+        setHighlightedIndex((prev) => Math.max(0, prev - 1));
+      }
+    } else if (e.key === 'Enter') {
+      if (showDropdown && filteredOptions.length > 0) {
+        e.preventDefault();
+        const picked = filteredOptions[highlightedIndex] || filteredOptions[0];
+        if (picked) handleOptionClick(picked);
+      }
+    } else if (e.key === 'Escape') {
+      if (showDropdown) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowDropdown(false);
+      }
+    } else if (e.key === 'Tab') {
+      setShowDropdown(false);
+    }
+  }, [disabled, showDropdown, setShowDropdown, filteredOptions, highlightedIndex, visibleCount, handleOptionClick]);
+
+  const handleListScroll = useCallback((e) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40 && visibleCount < filteredOptions.length) {
+      setVisibleCount((prev) => Math.min(filteredOptions.length, prev + 50));
+    }
+  }, [visibleCount, filteredOptions.length]);
+
   const handleClear = useCallback(() => {
-    onChange('');
+    onChange('', null);
     onSearchChange('');
   }, [onChange, onSearchChange]);
 
@@ -56,6 +120,7 @@ const SearchableDropdown = ({
           value={searchValue}
           onChange={handleInputChange}
           onFocus={handleFocus}
+          onKeyDown={handleKeyDown}
           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           disabled={disabled}
         />
@@ -68,39 +133,58 @@ const SearchableDropdown = ({
       
       {/* Show dropdown when focused or when there are options */}
       {showDropdown && (
-        <div className="absolute z-10 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+        <div
+          ref={listRef}
+          onScroll={handleListScroll}
+          className="absolute z-20 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto"
+        >
           {filteredOptions.length > 0 ? (
-            filteredOptions.map(option => (
+            <>
+              {filteredOptions.slice(0, visibleCount).map((option, idx) => (
               <button
                 key={option._id}
                 type="button"
+                onMouseEnter={() => setHighlightedIndex(idx)}
                 onClick={() => handleOptionClick(option)}
-                className="w-full px-3 py-2 text-left hover:bg-gray-100 focus:bg-gray-100 focus:outline-none border-b border-gray-100 last:border-b-0"
+                className={`w-full px-3 py-2 text-left focus:outline-none border-b border-gray-100 last:border-b-0 ${
+                  idx === highlightedIndex ? 'bg-blue-50' : 'hover:bg-gray-100'
+                }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-medium text-gray-900">{option.name || option.invoiceNumber}</div>
+                    <div className="font-medium text-gray-900">
+                      {option.name || option.itemName || option.invoiceNumber}
+                    </div>
                     {option.description && (
                       <div className="text-sm text-gray-500">{option.description}</div>
                     )}
                     {option.dealer?.name && (
                       <div className="text-sm text-gray-500">{option.dealer.name}</div>
                     )}
-                    {option.totalAmount && (
-                      <div className="text-sm text-gray-500">₹{option.totalAmount.toLocaleString()}</div>
+                    {option.totalAmount != null && (
+                      <div className="text-sm text-gray-500">₹{Number(option.totalAmount).toLocaleString()}</div>
+                    )}
+                    {option.mrp != null && (
+                      <div className="text-xs text-gray-500">MRP: ₹{Number(option.mrp).toLocaleString('en-IN')}</div>
                     )}
                     {option.invoiceDate && (
                       <div className="text-sm text-gray-500">{new Date(option.invoiceDate).toLocaleDateString()}</div>
                     )}
                   </div>
-                  {option.code && (
-                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                      {option.code}
+                  {(option.code || option.productCode) && (
+                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 shrink-0">
+                      {option.code || option.productCode}
                     </span>
                   )}
                 </div>
               </button>
-            ))
+              ))}
+              {filteredOptions.length > visibleCount && (
+                <div className="px-3 py-1.5 text-xs text-gray-500 bg-gray-50 text-center">
+                  Showing {visibleCount} of {filteredOptions.length} — scroll for more or type to filter
+                </div>
+              )}
+            </>
           ) : (
             <div className="px-3 py-2 text-gray-500 text-center">No options found</div>
           )}
@@ -111,7 +195,7 @@ const SearchableDropdown = ({
       {value && (
         <div className="mt-2">
           <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-800">
-            {options.find(opt => opt._id === value)?.name || options.find(opt => opt._id === value)?.invoiceNumber}
+            {options.find(opt => opt._id === value)?.name || options.find(opt => opt._id === value)?.itemName || options.find(opt => opt._id === value)?.invoiceNumber}
             <button
               type="button"
               onClick={handleClear}
@@ -137,6 +221,11 @@ const CreditNotePage = () => {
   const [dealers, setDealers] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [returnMode, setReturnMode] = useState('invoice'); // 'invoice' | 'manual'
+  const [products, setProducts] = useState([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const [manualItems, setManualItems] = useState([]);
   const [returnItems, setReturnItems] = useState([]);
   const [selectedDealer, setSelectedDealer] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -318,7 +407,12 @@ const CreditNotePage = () => {
       }
 
       if (warehousesRes && warehousesRes.success) {
-        setWarehouses(warehousesRes.data || []);
+        const whList = warehousesRes.data || [];
+        setWarehouses(whList);
+        const defWh = whList.find((w) => w.isDefault) || (whList.length === 1 ? whList[0] : null);
+        if (defWh) {
+          setFormData((prev) => (prev.warehouseId ? prev : { ...prev, warehouseId: defWh._id }));
+        }
       }
       
     } catch (error) {
@@ -462,7 +556,12 @@ const CreditNotePage = () => {
       }
 
       if (warehousesRes && warehousesRes.success) {
-        setWarehouses(warehousesRes.data || []);
+        const whList = warehousesRes.data || [];
+        setWarehouses(whList);
+        const defWh = whList.find((w) => w.isDefault) || (whList.length === 1 ? whList[0] : null);
+        if (defWh) {
+          setFormData((prev) => (prev.warehouseId ? prev : { ...prev, warehouseId: defWh._id }));
+        }
       }
       
     } catch (error) {
@@ -583,39 +682,247 @@ const CreditNotePage = () => {
     }
   };
 
+  const defaultWarehouseId = useMemo(() => {
+    const def = warehouses.find((w) => w.isDefault) || (warehouses.length === 1 ? warehouses[0] : null);
+    return def?._id || '';
+  }, [warehouses]);
+
+  // Global Esc key closes open modals cleanly
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (isCreateModalOpen) setIsCreateModalOpen(false);
+      else if (isEditModalOpen) setIsEditModalOpen(false);
+      else if (isViewModalOpen) setIsViewModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCreateModalOpen, isEditModalOpen, isViewModalOpen]);
+
+  const dealerProductsCacheRef = useRef({});
+
+  // Load dealer-allowed products when Manual Return mode is active & dealer is selected
+  useEffect(() => {
+    if (returnMode !== 'manual' || !isCreateModalOpen) return;
+    if (!selectedDealer) {
+      setProducts([]);
+      return;
+    }
+    const cached = dealerProductsCacheRef.current[selectedDealer];
+    if (cached) {
+      setProducts(cached);
+      return;
+    }
+    let cancelled = false;
+    apiService.getDealerAllowedProductsForCreditNote(selectedDealer)
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.products) ? res.products : [];
+        dealerProductsCacheRef.current[selectedDealer] = list;
+        setProducts(list);
+      })
+      .catch((err) => {
+        console.error('Failed to load dealer allowed products for manual return:', err);
+        if (!cancelled) setProducts([]);
+      });
+    return () => { cancelled = true; };
+  }, [returnMode, isCreateModalOpen, selectedDealer]);
+
+  const recalcManualTotal = (list) => {
+    const total = list.reduce(
+      (sum, it) => sum + Number(it.returnQty || 0) * Number(it.unitPrice || 0),
+      0
+    );
+    setFormData((prev) => ({
+      ...prev,
+      amount: total > 0 ? String(Math.round(total * 100) / 100) : ''
+    }));
+  };
+
+  const handleAddManualProduct = async (productId, prodObj) => {
+    if (!productId || !prodObj) return;
+    setProductSearch('');
+    setShowProductDropdown(false);
+
+    // If already in list, increment qty
+    const existingIdx = manualItems.findIndex((m) => m.productId === productId);
+    if (existingIdx >= 0) {
+      const next = manualItems.map((m, i) =>
+        i === existingIdx ? { ...m, returnQty: Number(m.returnQty || 0) + 1 } : m
+      );
+      setManualItems(next);
+      recalcManualTotal(next);
+      return;
+    }
+
+    const baseMrp = Number(prodObj.mrp ?? prodObj.unitPrice ?? 0);
+    const newItem = {
+      productId,
+      productName: prodObj.itemName || prodObj.name || 'Product',
+      productCode: prodObj.productCode || prodObj.code || '',
+      mrp: baseMrp,
+      discountPercentage: 0,
+      unitPrice: baseMrp,
+      gst: Number(prodObj.gst || 0),
+      returnQty: 1,
+      condition: 'Good',
+      priceRef: null,
+      loadingRef: true
+    };
+    const nextList = [...manualItems, newItem];
+    setManualItems(nextList);
+    recalcManualTotal(nextList);
+
+    try {
+      const res = await apiService.getReturnPriceReference(selectedDealer, productId);
+      const refData = res?.reference || null;
+      setManualItems((prev) => {
+        const updated = prev.map((it) => {
+          if (it.productId !== productId) return it;
+          const suggestedNet =
+            refData?.lastSoldToDealer?.netUnitPrice ??
+            refData?.lastSoldAnyDealer?.netUnitPrice ??
+            (refData?.dealerDiscountPercentage > 0 && baseMrp > 0
+              ? Math.round(baseMrp * (1 - refData.dealerDiscountPercentage / 100) * 100) / 100
+              : baseMrp);
+          const suggestedDisc =
+            refData?.lastSoldToDealer?.effectiveDiscountPercentage ??
+            refData?.lastSoldAnyDealer?.effectiveDiscountPercentage ??
+            refData?.dealerDiscountPercentage ??
+            0;
+          return {
+            ...it,
+            mrp: Number(refData?.product?.mrp ?? baseMrp),
+            gst: Number(refData?.product?.gst ?? it.gst ?? 0),
+            discountPercentage: suggestedDisc,
+            unitPrice: suggestedNet,
+            priceRef: refData,
+            loadingRef: false
+          };
+        });
+        recalcManualTotal(updated);
+        return updated;
+      });
+    } catch {
+      setManualItems((prev) =>
+        prev.map((it) => (it.productId === productId ? { ...it, loadingRef: false } : it))
+      );
+    }
+  };
+
+  const updateManualItem = (idx, patch) => {
+    const next = manualItems.map((it, i) => (i === idx ? { ...it, ...patch } : it));
+    setManualItems(next);
+    recalcManualTotal(next);
+  };
+
+  const removeManualItem = (idx) => {
+    const next = manualItems.filter((_, i) => i !== idx);
+    setManualItems(next);
+    recalcManualTotal(next);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     
     try {
       setLoading(true);
-      
-      const hasSelectedReturnItems = returnItems.some((item) => Number(item.returnQty || 0) > 0);
-      if (hasSelectedReturnItems && !formData.warehouseId) {
-        alert('Please select the warehouse receiving the returned stock.');
+
+      if (returnMode === 'manual') {
+        if (!selectedDealer) {
+          alert('Please select a dealer.');
+          setLoading(false);
+          return;
+        }
+        const activeManual = manualItems.filter((item) => Number(item.returnQty || 0) > 0);
+        if (activeManual.length === 0) {
+          alert('Please add at least one returned product with quantity > 0.');
+          setLoading(false);
+          return;
+        }
+        const hasGoodManual = activeManual.some((item) => item.condition !== 'Damaged');
+        if (hasGoodManual && !formData.warehouseId) {
+          alert('Please select the warehouse receiving the Good (resalable) returned stock.');
+          setLoading(false);
+          return;
+        }
+
+        const manualPayload = activeManual.map((item) => ({
+          product: item.productId,
+          productName: item.productName,
+          productCode: item.productCode,
+          quantity: Number(item.returnQty),
+          mrp: Number(item.mrp || 0),
+          discountPercentage: Number(item.discountPercentage || 0),
+          unitPrice: Number(item.unitPrice || 0),
+          gst: Number(item.gst || 0),
+          condition: item.condition || 'Good',
+          reason: formData.reason
+        }));
+
+        const creditNoteData = {
+          returnMode: 'manual',
+          dealerId: selectedDealer,
+          creditAmount: parseFloat(formData.amount),
+          creditReason: formData.reason,
+          status: formData.status,
+          items: manualPayload,
+          ...(formData.warehouseId ? { warehouseId: formData.warehouseId } : {}),
+          remarks: formData.remarks || '',
+          internalNotes: formData.internalNotes || '',
+          ...(formData.paymentMethod && { paymentMethod: formData.paymentMethod }),
+          chequeDetails: formData.paymentMethod === 'Cheque' ? formData.chequeDetails : undefined,
+          upiDetails: formData.paymentMethod === 'UPI' ? formData.upiDetails : undefined,
+          bankTransferDetails: formData.paymentMethod === 'Bank Transfer' ? formData.bankTransferDetails : undefined
+        };
+
+        const response = await apiService.createCreditNote(creditNoteData);
+        if (response.success) {
+          await loadInitialDataWithFilters(currentPage);
+          setManualItems([]);
+          setSelectedDealer('');
+          setSelectedInvoice(null);
+          setReturnItems([]);
+          setDealerSearch('');
+          setInvoiceSearch('');
+          setProductSearch('');
+          setIsCreateModalOpen(false);
+          alert('Manual Credit Note created successfully!');
+        } else {
+          alert('Error creating credit note: ' + response.message);
+        }
         setLoading(false);
         return;
       }
 
-      const selectedReturnPayload = returnItems
-        .filter((item) => Number(item.returnQty || 0) > 0)
-        .map((item) => ({
+      const activeInvoiceItems = returnItems.filter((item) => Number(item.returnQty || 0) > 0);
+      const hasGoodInvoiceItems = activeInvoiceItems.some((item) => item.condition !== 'Damaged');
+      if (hasGoodInvoiceItems && !formData.warehouseId) {
+        alert('Please select the warehouse receiving the Good (resalable) returned stock.');
+        setLoading(false);
+        return;
+      }
+
+      const selectedReturnPayload = activeInvoiceItems.map((item) => ({
           product: item.productId,
           productName: item.productName,
           productCode: item.productCode,
           quantity: Number(item.returnQty),
           unitPrice: item.unitPrice,
           gst: item.gst,
+          condition: item.condition || 'Good',
           reason: formData.reason
         }));
 
       const creditNoteData = {
+        returnMode: 'invoice',
         originalInvoiceId: selectedInvoice._id,
         creditAmount: parseFloat(formData.amount),
         creditReason: formData.reason,
         status: formData.status,
         ...(selectedReturnPayload.length > 0 ? {
           items: selectedReturnPayload,
-          warehouseId: formData.warehouseId
+          ...(formData.warehouseId ? { warehouseId: formData.warehouseId } : {})
         } : {}),
         remarks: formData.remarks || '',
         internalNotes: formData.internalNotes || '',
@@ -630,12 +937,12 @@ const CreditNotePage = () => {
       
       if (response.success) {
         await loadInitialDataWithFilters(currentPage);
-    setFormData({
-      date: new Date().toISOString().split('T')[0],
-      dealer: '',
-      invoiceNo: '',
-      warehouseId: '',
-      reason: '',
+      setFormData({
+        date: new Date().toISOString().split('T')[0],
+        dealer: '',
+        invoiceNo: '',
+        warehouseId: defaultWarehouseId,
+        reason: '',
       amount: '',
       status: 'Pending',
       remainingAmount: 0,
@@ -790,6 +1097,7 @@ const CreditNotePage = () => {
       date: note.creditNoteDate ? new Date(note.creditNoteDate).toISOString().split('T')[0] : '',
       dealer: note.dealer?._id || note.dealer || '',
       invoiceNo: note.originalInvoiceNumber || '',
+      warehouseId: note.warehouse?._id || note.warehouse || '',
       reason: note.creditReason || '',
       amount: note.creditAmount || '',
       status: note.status || 'Pending',
@@ -860,7 +1168,7 @@ const CreditNotePage = () => {
             <div class="invoice-details">
               <h3>Credit Note Details</h3>
               <p><strong>Date:</strong> ${viewData?.creditNoteDate ? new Date(viewData.creditNoteDate).toLocaleDateString() : ''}</p>
-              <p><strong>Original Invoice:</strong> ${viewData?.originalInvoiceNumber}</p>
+              <p><strong>Original Invoice:</strong> ${viewData?.originalInvoiceNumber || 'Manual (No Invoice)'}</p>
               <p><strong>Reason:</strong> ${viewData?.creditReason}</p>
               <p><strong>Amount:</strong> ₹${(viewData?.creditAmount || 0).toLocaleString('en-IN')}</p>
           </div>
@@ -958,7 +1266,7 @@ const CreditNotePage = () => {
         'Credit Note No': note.creditNoteNumber || '',
         'Date': note.creditNoteDate ? new Date(note.creditNoteDate).toLocaleDateString() : '',
         'Customer': note.dealerName || '',
-        'Invoice No': note.originalInvoiceNumber || '',
+        'Invoice No': note.originalInvoiceNumber || 'Manual Return',
         'Reason': note.creditReason || '',
         'Amount (₹)': note.creditAmount || 0,
         'Status': note.status || '',
@@ -1229,7 +1537,15 @@ const CreditNotePage = () => {
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-blue-900">{note.creditNoteNumber || 'N/A'}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{note.creditNoteDate ? new Date(note.creditNoteDate).toLocaleDateString() : 'N/A'}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{note.dealerName || 'N/A'}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{note.originalInvoiceNumber || 'N/A'}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {note.originalInvoiceNumber ? (
+                      note.originalInvoiceNumber
+                    ) : (
+                      <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-orange-100 text-orange-800">
+                        Manual Return
+                      </span>
+                    )}
+                  </td>
                   <td className="px-6 py-4 text-sm text-gray-500">
                     <div className="flex items-center gap-2 max-w-xs">
                       <span className="truncate">
@@ -1449,7 +1765,7 @@ const CreditNotePage = () => {
       {/* Create Credit Note Modal */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-lg p-6 w-full max-w-6xl mx-4 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-xl font-bold text-gray-800">Create Credit Note</h2>
               <button 
@@ -1463,6 +1779,50 @@ const CreditNotePage = () => {
             </div>
             
             <form onSubmit={handleSubmit} className="space-y-6">
+              {/* Return Mode Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <div>
+                  <span className="text-sm font-semibold text-slate-800">Return Type</span>
+                  <p className="text-xs text-slate-500">
+                    Use &quot;By Invoice&quot; for CRM bills, or &quot;Manual (No Invoice)&quot; for old unbilled stock.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg bg-slate-200 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReturnMode('invoice');
+                      setManualItems([]);
+                      setFormData((prev) => ({ ...prev, amount: '' }));
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
+                      returnMode === 'invoice'
+                        ? 'bg-white text-blue-700 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    By Invoice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReturnMode('manual');
+                      setSelectedInvoice(null);
+                      setReturnItems([]);
+                      setInvoiceSearch('');
+                      setFormData((prev) => ({ ...prev, invoiceNo: '', amount: '', remainingAmount: 0 }));
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
+                      returnMode === 'manual'
+                        ? 'bg-white text-orange-700 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Manual (No Invoice)
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Dealer *</label>
@@ -1506,6 +1866,7 @@ const CreditNotePage = () => {
                   />
                 </div>
                 
+                {returnMode === 'invoice' ? (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Invoice *</label>
                   <SearchableDropdown
@@ -1545,7 +1906,8 @@ const CreditNotePage = () => {
                               maxReturnable,
                               unitPrice: effectiveRate,
                               gst: Number(item.gst || 0),
-                              returnQty: 0
+                              returnQty: 0,
+                              condition: 'Good'
                             };
                           });
                           setReturnItems(mappedReturnItems);
@@ -1580,7 +1942,31 @@ const CreditNotePage = () => {
                   {filteredInvoices.length === 0 && selectedDealer && (
                     <p className="text-xs text-red-500 mt-1">No invoices found for this dealer</p>
                   )}
-              </div>
+                </div>
+                ) : (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Add Product to Return *{' '}
+                    <span className="text-xs text-gray-400">
+                      ({selectedDealer ? `${products.length} allowed` : 'select dealer'} • Use ↑ ↓ + Enter)
+                    </span>
+                  </label>
+                  <SearchableDropdown
+                    options={products}
+                    value=""
+                    onChange={(pid, prodObj) => handleAddManualProduct(pid, prodObj)}
+                    placeholder="Search product by name or code..."
+                    searchValue={productSearch}
+                    onSearchChange={setProductSearch}
+                    showDropdown={showProductDropdown}
+                    setShowDropdown={setShowProductDropdown}
+                    disabled={loading || !selectedDealer}
+                  />
+                  {!selectedDealer && (
+                    <p className="text-xs text-amber-600 mt-1">Select a dealer first to look up their last sold price</p>
+                  )}
+                </div>
+                )}
               
                     <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Credit Reason *</label>
@@ -1598,15 +1984,20 @@ const CreditNotePage = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-2">Credit Amount (₹) *</label>
                       <input
                     type="number"
+                    step="0.01"
                     name="amount"
                     value={formData.amount}
                         onChange={handleInputChange}
                         required
                     min="0"
-                    max={formData.remainingAmount}
+                    max={returnMode === 'invoice' ? formData.remainingAmount : undefined}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
-                  <p className="text-xs text-gray-500 mt-1">Max: ₹{(formData.remainingAmount || 0).toLocaleString('en-IN')}</p>
+                  {returnMode === 'invoice' ? (
+                    <p className="text-xs text-gray-500 mt-1">Max: ₹{(formData.remainingAmount || 0).toLocaleString('en-IN')}</p>
+                  ) : (
+                    <p className="text-xs text-gray-500 mt-1">Auto-calculated from manual items below (editable)</p>
+                  )}
                     </div>
                     
                     <div>
@@ -1623,18 +2014,222 @@ const CreditNotePage = () => {
                       </select>
                     </div>
 
-                    {selectedInvoice && returnItems.length > 0 && (
+                    {returnMode === 'manual' && manualItems.length > 0 && (
+                      <div className="md:col-span-2 border rounded-lg p-4 bg-orange-50/40 border-orange-200">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-800">
+                              Manual Returned Products ({manualItems.length})
+                            </h4>
+                            <p className="text-xs text-gray-500">
+                              Enter MRP + Discount % OR directly enter Price After Discount. Good items restore stock; Damaged items go to Quarantine.
+                            </p>
+                          </div>
+                          {manualItems.some((it) => it.condition !== 'Damaged') && (
+                            <div className="min-w-[220px]">
+                              <label className="block text-xs font-medium text-gray-700 mb-1">
+                                Return Receiving Warehouse *
+                              </label>
+                              <select
+                                value={formData.warehouseId}
+                                onChange={(e) => setFormData((prev) => ({ ...prev, warehouseId: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                                required
+                              >
+                                <option value="">Select Warehouse</option>
+                                {warehouses.map((wh) => (
+                                  <option key={wh._id} value={wh._id}>{wh.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-3">
+                          {manualItems.map((item, idx) => {
+                            const ref = item.priceRef;
+                            const currentMrp = Number(ref?.product?.mrp ?? item.mrp ?? 0);
+                            const lastDealer = ref?.lastSoldToDealer;
+                            const lastAny = ref?.lastSoldAnyDealer;
+                            const exceedsMrp = currentMrp > 0 && Number(item.unitPrice || 0) > currentMrp + 0.01;
+                            const exceedsLastSold = lastDealer?.netUnitPrice > 0 && Number(item.unitPrice || 0) > lastDealer.netUnitPrice + 0.01;
+
+                            return (
+                              <div key={item.productId} className="bg-white border border-gray-200 rounded-lg p-3 space-y-2">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <div className="font-semibold text-sm text-gray-900">
+                                      {item.productName}{' '}
+                                      {item.productCode ? <span className="text-xs font-normal text-gray-500">({item.productCode})</span> : null}
+                                    </div>
+                                    {/* Price Reference Strip */}
+                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                        Current MRP: <strong>₹{currentMrp.toLocaleString('en-IN')}</strong>
+                                      </span>
+                                      {item.loadingRef ? (
+                                        <span className="text-gray-400">Checking previous sale price...</span>
+                                      ) : lastDealer ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                          Last sold to this dealer: <strong>₹{lastDealer.netUnitPrice.toLocaleString('en-IN')}</strong>
+                                          <span>({lastDealer.invoiceNumber}, {lastDealer.effectiveDiscountPercentage}% disc)</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => updateManualItem(idx, {
+                                              unitPrice: lastDealer.netUnitPrice,
+                                              discountPercentage: lastDealer.effectiveDiscountPercentage,
+                                              mrp: lastDealer.mrp
+                                            })}
+                                            className="ml-1 underline font-semibold text-emerald-700 hover:text-emerald-900"
+                                          >
+                                            Use
+                                          </button>
+                                        </span>
+                                      ) : lastAny ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                                          No bill for this dealer • Last sold ({lastAny.dealerName}): <strong>₹{lastAny.netUnitPrice.toLocaleString('en-IN')}</strong>
+                                          <button
+                                            type="button"
+                                            onClick={() => updateManualItem(idx, {
+                                              unitPrice: lastAny.netUnitPrice,
+                                              discountPercentage: lastAny.effectiveDiscountPercentage,
+                                              mrp: lastAny.mrp
+                                            })}
+                                            className="ml-1 underline font-semibold text-blue-700 hover:text-blue-900"
+                                          >
+                                            Use
+                                          </button>
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600">
+                                          No previous CRM invoice for this item
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeManualItem(idx)}
+                                    className="text-xs text-red-600 hover:text-red-800 font-medium"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1">
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">Qty *</label>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      value={item.returnQty}
+                                      onChange={(e) => updateManualItem(idx, { returnQty: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">MRP (₹)</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={item.mrp}
+                                      onChange={(e) => {
+                                        const nextMrp = parseFloat(e.target.value) || 0;
+                                        const disc = Number(item.discountPercentage || 0);
+                                        const nextNet = disc > 0
+                                          ? Math.round(nextMrp * (1 - disc / 100) * 100) / 100
+                                          : item.unitPrice;
+                                        updateManualItem(idx, { mrp: nextMrp, unitPrice: nextNet });
+                                      }}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">Disc % (opt)</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      max="100"
+                                      value={item.discountPercentage}
+                                      onChange={(e) => {
+                                        const disc = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                        const mrpVal = Number(item.mrp || 0);
+                                        const nextNet = mrpVal > 0
+                                          ? Math.round(mrpVal * (1 - disc / 100) * 100) / 100
+                                          : item.unitPrice;
+                                        updateManualItem(idx, { discountPercentage: disc, unitPrice: nextNet });
+                                      }}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Price After Disc (₹) *</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={item.unitPrice}
+                                      onChange={(e) => {
+                                        const directNet = Math.max(0, parseFloat(e.target.value) || 0);
+                                        const mrpVal = Number(item.mrp || 0);
+                                        const derivedDisc = mrpVal > 0 && directNet <= mrpVal
+                                          ? Math.round(((mrpVal - directNet) / mrpVal) * 10000) / 100
+                                          : 0;
+                                        updateManualItem(idx, { unitPrice: directNet, discountPercentage: derivedDisc });
+                                      }}
+                                      className="w-full px-2 py-1 text-sm font-semibold border border-blue-300 rounded bg-blue-50/40"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">Condition</label>
+                                    <select
+                                      value={item.condition}
+                                      onChange={(e) => updateManualItem(idx, { condition: e.target.value })}
+                                      className={`w-full px-2 py-1 text-xs font-medium border rounded ${
+                                        item.condition === 'Damaged'
+                                          ? 'border-red-300 bg-red-50 text-red-700'
+                                          : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                      }`}
+                                    >
+                                      <option value="Good">Good (Restock)</option>
+                                      <option value="Damaged">Damaged (Quarantine)</option>
+                                    </select>
+                                  </div>
+                                  <div className="flex flex-col justify-end text-right">
+                                    <span className="text-[11px] text-gray-500">Line Total</span>
+                                    <span className="text-sm font-bold text-gray-900">
+                                      ₹{(Number(item.returnQty || 0) * Number(item.unitPrice || 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {(exceedsMrp || exceedsLastSold) && (
+                                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                                    Warning: Entered rate (₹{item.unitPrice}) is higher than{' '}
+                                    {exceedsMrp ? `Current MRP (₹${currentMrp})` : `dealer's last net rate (₹${lastDealer.netUnitPrice})`}. Please verify before saving.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {returnMode === 'invoice' && selectedInvoice && returnItems.length > 0 && (
                       <div className="md:col-span-2 border rounded-lg p-4 bg-gray-50">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
                           <div>
                             <h4 className="text-sm font-semibold text-gray-800">
-                              Returned Items (Optional — restores stock on approval)
+                              Returned Items (Optional — Good items restore stock; Damaged go to Quarantine)
                             </h4>
                             <p className="text-xs text-gray-500">
                               Leave quantities at 0 for a monetary-only credit note.
                             </p>
                           </div>
-                          {returnItems.some((item) => Number(item.returnQty || 0) > 0) && (
+                          {returnItems.some((item) => Number(item.returnQty || 0) > 0 && item.condition !== 'Damaged') && (
                             <div className="min-w-[220px]">
                               <label className="block text-xs font-medium text-gray-700 mb-1">
                                 Return Receiving Warehouse *
@@ -1661,6 +2256,7 @@ const CreditNotePage = () => {
                                 <th className="px-3 py-2 text-right">Invoiced</th>
                                 <th className="px-3 py-2 text-right">Avail Return</th>
                                 <th className="px-3 py-2 text-right">Rate (₹)</th>
+                                <th className="px-3 py-2 text-left">Condition</th>
                                 <th className="px-3 py-2 text-right">Return Qty</th>
                               </tr>
                             </thead>
@@ -1674,6 +2270,25 @@ const CreditNotePage = () => {
                                   <td className="px-3 py-2 text-right">{item.invoicedQty}</td>
                                   <td className="px-3 py-2 text-right">{item.maxReturnable}</td>
                                   <td className="px-3 py-2 text-right">₹{item.unitPrice.toLocaleString('en-IN')}</td>
+                                  <td className="px-3 py-2">
+                                    <select
+                                      value={item.condition || 'Good'}
+                                      onChange={(e) => {
+                                        const nextItems = returnItems.map((it, i) =>
+                                          i === idx ? { ...it, condition: e.target.value } : it
+                                        );
+                                        setReturnItems(nextItems);
+                                      }}
+                                      className={`px-2 py-1 text-xs font-medium border rounded ${
+                                        item.condition === 'Damaged'
+                                          ? 'border-red-300 bg-red-50 text-red-700'
+                                          : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                      }`}
+                                    >
+                                      <option value="Good">Good (Restock)</option>
+                                      <option value="Damaged">Damaged (Quarantine)</option>
+                                    </select>
+                                  </td>
                                   <td className="px-3 py-2 text-right">
                                     <input
                                       type="number"
@@ -2030,18 +2645,222 @@ const CreditNotePage = () => {
                       </select>
                     </div>
 
-                    {selectedInvoice && returnItems.length > 0 && (
+                    {returnMode === 'manual' && manualItems.length > 0 && (
+                      <div className="md:col-span-2 border rounded-lg p-4 bg-orange-50/40 border-orange-200">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-800">
+                              Manual Returned Products ({manualItems.length})
+                            </h4>
+                            <p className="text-xs text-gray-500">
+                              Enter MRP + Discount % OR directly enter Price After Discount. Good items restore stock; Damaged items go to Quarantine.
+                            </p>
+                          </div>
+                          {manualItems.some((it) => it.condition !== 'Damaged') && (
+                            <div className="min-w-[220px]">
+                              <label className="block text-xs font-medium text-gray-700 mb-1">
+                                Return Receiving Warehouse *
+                              </label>
+                              <select
+                                value={formData.warehouseId}
+                                onChange={(e) => setFormData((prev) => ({ ...prev, warehouseId: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+                                required
+                              >
+                                <option value="">Select Warehouse</option>
+                                {warehouses.map((wh) => (
+                                  <option key={wh._id} value={wh._id}>{wh.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-3">
+                          {manualItems.map((item, idx) => {
+                            const ref = item.priceRef;
+                            const currentMrp = Number(ref?.product?.mrp ?? item.mrp ?? 0);
+                            const lastDealer = ref?.lastSoldToDealer;
+                            const lastAny = ref?.lastSoldAnyDealer;
+                            const exceedsMrp = currentMrp > 0 && Number(item.unitPrice || 0) > currentMrp + 0.01;
+                            const exceedsLastSold = lastDealer?.netUnitPrice > 0 && Number(item.unitPrice || 0) > lastDealer.netUnitPrice + 0.01;
+
+                            return (
+                              <div key={item.productId} className="bg-white border border-gray-200 rounded-lg p-3 space-y-2">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <div className="font-semibold text-sm text-gray-900">
+                                      {item.productName}{' '}
+                                      {item.productCode ? <span className="text-xs font-normal text-gray-500">({item.productCode})</span> : null}
+                                    </div>
+                                    {/* Price Reference Strip */}
+                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                        Current MRP: <strong>₹{currentMrp.toLocaleString('en-IN')}</strong>
+                                      </span>
+                                      {item.loadingRef ? (
+                                        <span className="text-gray-400">Checking previous sale price...</span>
+                                      ) : lastDealer ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                          Last sold to this dealer: <strong>₹{lastDealer.netUnitPrice.toLocaleString('en-IN')}</strong>
+                                          <span>({lastDealer.invoiceNumber}, {lastDealer.effectiveDiscountPercentage}% disc)</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => updateManualItem(idx, {
+                                              unitPrice: lastDealer.netUnitPrice,
+                                              discountPercentage: lastDealer.effectiveDiscountPercentage,
+                                              mrp: lastDealer.mrp
+                                            })}
+                                            className="ml-1 underline font-semibold text-emerald-700 hover:text-emerald-900"
+                                          >
+                                            Use
+                                          </button>
+                                        </span>
+                                      ) : lastAny ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                                          No bill for this dealer • Last sold ({lastAny.dealerName}): <strong>₹{lastAny.netUnitPrice.toLocaleString('en-IN')}</strong>
+                                          <button
+                                            type="button"
+                                            onClick={() => updateManualItem(idx, {
+                                              unitPrice: lastAny.netUnitPrice,
+                                              discountPercentage: lastAny.effectiveDiscountPercentage,
+                                              mrp: lastAny.mrp
+                                            })}
+                                            className="ml-1 underline font-semibold text-blue-700 hover:text-blue-900"
+                                          >
+                                            Use
+                                          </button>
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600">
+                                          No previous CRM invoice for this item
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeManualItem(idx)}
+                                    className="text-xs text-red-600 hover:text-red-800 font-medium"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1">
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">Qty *</label>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      value={item.returnQty}
+                                      onChange={(e) => updateManualItem(idx, { returnQty: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">MRP (₹)</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={item.mrp}
+                                      onChange={(e) => {
+                                        const nextMrp = parseFloat(e.target.value) || 0;
+                                        const disc = Number(item.discountPercentage || 0);
+                                        const nextNet = disc > 0
+                                          ? Math.round(nextMrp * (1 - disc / 100) * 100) / 100
+                                          : item.unitPrice;
+                                        updateManualItem(idx, { mrp: nextMrp, unitPrice: nextNet });
+                                      }}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">Disc % (opt)</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      max="100"
+                                      value={item.discountPercentage}
+                                      onChange={(e) => {
+                                        const disc = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                        const mrpVal = Number(item.mrp || 0);
+                                        const nextNet = mrpVal > 0
+                                          ? Math.round(mrpVal * (1 - disc / 100) * 100) / 100
+                                          : item.unitPrice;
+                                        updateManualItem(idx, { discountPercentage: disc, unitPrice: nextNet });
+                                      }}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Price After Disc (₹) *</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={item.unitPrice}
+                                      onChange={(e) => {
+                                        const directNet = Math.max(0, parseFloat(e.target.value) || 0);
+                                        const mrpVal = Number(item.mrp || 0);
+                                        const derivedDisc = mrpVal > 0 && directNet <= mrpVal
+                                          ? Math.round(((mrpVal - directNet) / mrpVal) * 10000) / 100
+                                          : 0;
+                                        updateManualItem(idx, { unitPrice: directNet, discountPercentage: derivedDisc });
+                                      }}
+                                      className="w-full px-2 py-1 text-sm font-semibold border border-blue-300 rounded bg-blue-50/40"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-medium text-gray-600 mb-0.5">Condition</label>
+                                    <select
+                                      value={item.condition}
+                                      onChange={(e) => updateManualItem(idx, { condition: e.target.value })}
+                                      className={`w-full px-2 py-1 text-xs font-medium border rounded ${
+                                        item.condition === 'Damaged'
+                                          ? 'border-red-300 bg-red-50 text-red-700'
+                                          : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                      }`}
+                                    >
+                                      <option value="Good">Good (Restock)</option>
+                                      <option value="Damaged">Damaged (Quarantine)</option>
+                                    </select>
+                                  </div>
+                                  <div className="flex flex-col justify-end text-right">
+                                    <span className="text-[11px] text-gray-500">Line Total</span>
+                                    <span className="text-sm font-bold text-gray-900">
+                                      ₹{(Number(item.returnQty || 0) * Number(item.unitPrice || 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {(exceedsMrp || exceedsLastSold) && (
+                                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                                    Warning: Entered rate (₹{item.unitPrice}) is higher than{' '}
+                                    {exceedsMrp ? `Current MRP (₹${currentMrp})` : `dealer's last net rate (₹${lastDealer.netUnitPrice})`}. Please verify before saving.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {returnMode === 'invoice' && selectedInvoice && returnItems.length > 0 && (
                       <div className="md:col-span-2 border rounded-lg p-4 bg-gray-50">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
                           <div>
                             <h4 className="text-sm font-semibold text-gray-800">
-                              Returned Items (Optional — restores stock on approval)
+                              Returned Items (Optional — Good items restore stock; Damaged go to Quarantine)
                             </h4>
                             <p className="text-xs text-gray-500">
                               Leave quantities at 0 for a monetary-only credit note.
                             </p>
                           </div>
-                          {returnItems.some((item) => Number(item.returnQty || 0) > 0) && (
+                          {returnItems.some((item) => Number(item.returnQty || 0) > 0 && item.condition !== 'Damaged') && (
                             <div className="min-w-[220px]">
                               <label className="block text-xs font-medium text-gray-700 mb-1">
                                 Return Receiving Warehouse *
@@ -2068,6 +2887,7 @@ const CreditNotePage = () => {
                                 <th className="px-3 py-2 text-right">Invoiced</th>
                                 <th className="px-3 py-2 text-right">Avail Return</th>
                                 <th className="px-3 py-2 text-right">Rate (₹)</th>
+                                <th className="px-3 py-2 text-left">Condition</th>
                                 <th className="px-3 py-2 text-right">Return Qty</th>
                               </tr>
                             </thead>
@@ -2081,6 +2901,25 @@ const CreditNotePage = () => {
                                   <td className="px-3 py-2 text-right">{item.invoicedQty}</td>
                                   <td className="px-3 py-2 text-right">{item.maxReturnable}</td>
                                   <td className="px-3 py-2 text-right">₹{item.unitPrice.toLocaleString('en-IN')}</td>
+                                  <td className="px-3 py-2">
+                                    <select
+                                      value={item.condition || 'Good'}
+                                      onChange={(e) => {
+                                        const nextItems = returnItems.map((it, i) =>
+                                          i === idx ? { ...it, condition: e.target.value } : it
+                                        );
+                                        setReturnItems(nextItems);
+                                      }}
+                                      className={`px-2 py-1 text-xs font-medium border rounded ${
+                                        item.condition === 'Damaged'
+                                          ? 'border-red-300 bg-red-50 text-red-700'
+                                          : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                      }`}
+                                    >
+                                      <option value="Good">Good (Restock)</option>
+                                      <option value="Damaged">Damaged (Quarantine)</option>
+                                    </select>
+                                  </td>
                                   <td className="px-3 py-2 text-right">
                                     <input
                                       type="number"
@@ -2151,7 +2990,7 @@ const CreditNotePage = () => {
       {/* View Credit Note Modal */}
       {isViewModalOpen && viewData && (
         <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-lg p-6 w-full max-w-6xl mx-4 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-xl font-bold text-gray-800">Credit Note Details</h2>
               <div className="flex space-x-2">
@@ -2181,7 +3020,7 @@ const CreditNotePage = () => {
                   <div className="space-y-2">
                   <p><span className="text-sm text-gray-500">Credit Note No:</span> <span className="font-medium">{viewData.creditNoteNumber}</span></p>
                   <p><span className="text-sm text-gray-500">Date:</span> <span className="font-medium">{viewData.creditNoteDate ? new Date(viewData.creditNoteDate).toLocaleDateString() : ''}</span></p>
-                  <p><span className="text-sm text-gray-500">Invoice No:</span> <span className="font-medium">{viewData.originalInvoiceNumber}</span></p>
+                  <p><span className="text-sm text-gray-500">Invoice No:</span> <span className="font-medium">{viewData.originalInvoiceNumber || 'Manual (No Invoice)'}</span></p>
                   <p><span className="text-sm text-gray-500">Reason:</span> <span className="font-medium">{viewData.creditReason}</span></p>
                   <p><span className="text-sm text-gray-500">Amount:</span> <span className="font-medium">₹{(viewData.creditAmount || 0).toLocaleString('en-IN')}</span></p>
                   <p><span className="text-sm text-gray-500">Payment Method:</span> <span className="font-medium">{viewData.paymentMethod || 'N/A'}</span></p>
@@ -2247,6 +3086,49 @@ const CreditNotePage = () => {
                 </div>
               </div>
               
+            {Array.isArray(viewData.items) && viewData.items.length > 0 && (
+              <div className="mb-6">
+                <h4 className="text-lg font-medium text-gray-700 mb-2">Returned Items</h4>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-gray-200 border rounded">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
+                        <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Qty</th>
+                        <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Rate (₹)</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Condition</th>
+                        <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Total (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                      {viewData.items.map((item, idx) => (
+                        <tr key={idx}>
+                          <td className="px-4 py-2 text-sm text-gray-800">
+                            <div className="font-medium">{item.productName}</div>
+                            {item.productCode && <div className="text-xs text-gray-500">{item.productCode}</div>}
+                          </td>
+                          <td className="px-4 py-2 text-sm text-right text-gray-700">{item.quantity}</td>
+                          <td className="px-4 py-2 text-sm text-right text-gray-700">₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-2 text-sm">
+                            <span className={`px-2 py-0.5 text-xs font-semibold rounded-full ${
+                              item.condition === 'Damaged'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}>
+                              {item.condition === 'Damaged' ? 'Damaged (Quarantine)' : 'Good (Restocked)'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 text-sm text-right font-medium text-gray-900">
+                            ₹{Number(item.totalPrice || 0).toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             {viewData.originalInvoice && (
               <div className="mb-6">
                 <h4 className="text-lg font-medium text-gray-700 mb-2">Original Invoice Details</h4>

@@ -31,10 +31,13 @@ const fmt = (n) =>
 const fmtNum = (n) => Number(n || 0).toLocaleString("en-IN");
 const fmtShort = (n) => {
   n = Number(n || 0);
-  if (n >= 10000000) return `₹${(n / 10000000).toFixed(1)}Cr`;
-  if (n >= 100000)   return `₹${(n / 100000).toFixed(1)}L`;
-  if (n >= 1000)     return `₹${(n / 1000).toFixed(1)}K`;
-  return `₹${n}`;
+  if (!Number.isFinite(n)) return "₹0";
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(1)}Cr`;
+  if (abs >= 100000)   return `${sign}₹${(abs / 100000).toFixed(1)}L`;
+  if (abs >= 1000)     return `${sign}₹${(abs / 1000).toFixed(1)}K`;
+  return `${sign}₹${abs.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 };
 const toLocalDate = (date) => {
   const year = date.getFullYear();

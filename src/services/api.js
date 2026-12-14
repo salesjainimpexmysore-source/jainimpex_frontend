@@ -2174,6 +2174,24 @@ class ApiService {
     return await this.axios.get(`/credit-notes/invoice/${invoiceId}`);
   }
 
+  async getReturnPriceReference(dealerId, productId) {
+    return await this.axios.get("/credit-notes/price-reference", {
+      params: { dealerId, productId }
+    });
+  }
+
+  async getDealerAllowedProductsForCreditNote(dealerId) {
+    return await this.axios.get(`/credit-notes/dealer-products/${dealerId}`);
+  }
+
+  async getDamagedReturns(params = {}) {
+    return await this.axios.get("/credit-notes/damaged-returns", { params });
+  }
+
+  async updateDamagedReturnStatus(id, data) {
+    return await this.axios.patch(`/credit-notes/damaged-returns/${id}`, data);
+  }
+
   async getCreditNoteStats(params = {}) {
     return await this.axios.get("/credit-notes/stats", { params });
   }

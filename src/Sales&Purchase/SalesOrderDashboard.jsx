@@ -2638,8 +2638,9 @@ const SalesOrderDashboard = () => {
       // Default warehouse from existing products or first warehouse
       const existingWh = formData.products.find((p) => p.warehouse)?.warehouse;
       const existingWhName = formData.products.find((p) => p.warehouse)?.warehouseName;
-      const fallbackWh = warehouses[0]?._id;
-      const fallbackWhName = warehouses[0]?.name || '';
+      const defaultWh = warehouses.find((w) => w.isDefault) || warehouses[0];
+      const fallbackWh = defaultWh?._id;
+      const fallbackWhName = defaultWh?.name || '';
 
       const wh = existingWh || fallbackWh || '';
       const whName = existingWhName || fallbackWhName;
@@ -3189,11 +3190,15 @@ const SalesOrderDashboard = () => {
               grossAmount: outOfStockTotals.grossAmount,
               totalGst: outOfStockTotals.totalGst,
               totalAmount: outOfStockTotals.totalAmount,
-              products: outOfStockProducts.map(p => ({
-                ...mapProductForApi(p),
-                warehouse: null,
-                warehouseName: 'No Stock'
-              })),
+              products: outOfStockProducts.map(p => {
+                const defaultWh = warehouses.find((w) => w.isDefault) || (warehouses.length === 1 ? warehouses[0] : null);
+                const mapped = mapProductForApi(p);
+                return {
+                  ...mapped,
+                  warehouse: mapped.warehouse || defaultWh?._id || null,
+                  warehouseName: mapped.warehouseName || defaultWh?.name || 'No Stock'
+                };
+              }),
               // Only sent once the preview actually answered. An empty array
               // means "give nothing", so sending it while the check is still
               // running (or failed) would silently strip the order's schemes.
@@ -4536,7 +4541,13 @@ const SalesOrderDashboard = () => {
       const unitPrice = product.mrp || product.totalAmount || productPricing?.mrp || ((productPricing?.sellingPrice || product.rateSlabs?.[0]?.rate || 0) * (1 + (product.gst || 0) / 100))
 
       // Create product entry
-      const baseSubcategoryId = getBaseSubcategoryId(product)
+      const availWh = getAvailableWarehouses(product._id);
+    const defaultWhObj = warehouses.find((w) => w.isDefault) || (warehouses.length === 1 ? warehouses[0] : null);
+    const autoWh =
+      (defaultWhObj && availWh.find((w) => w._id?.toString() === defaultWhObj._id?.toString())) ||
+      (availWh.length === 1 ? availWh[0] : defaultWhObj);
+
+    const baseSubcategoryId = getBaseSubcategoryId(product)
       const newProduct = {
         productId: productId,
         productName: product.itemName,
@@ -4563,8 +4574,8 @@ const SalesOrderDashboard = () => {
         gst: product.gst || 0,
         gstAmount: 0,
         totalPrice: 0,
-        warehouse: "",
-        warehouseName: "",
+        warehouse: autoWh?._id?.toString() || "",
+        warehouseName: autoWh?.name || "",
         applicableDiscount: null,
         discountType: null,
         discountPercentage: 0,
@@ -4776,6 +4787,12 @@ const SalesOrderDashboard = () => {
     const productPricing = dealerPricing[product._id]
     const unitPrice = product.mrp || product.totalAmount || productPricing?.mrp || ((productPricing?.sellingPrice || product.rateSlabs?.[0]?.rate || 0) * (1 + (product.gst || 0) / 100))
 
+    const availWh = getAvailableWarehouses(product._id);
+    const defaultWhObj = warehouses.find((w) => w.isDefault) || (warehouses.length === 1 ? warehouses[0] : null);
+    const autoWh =
+      (defaultWhObj && availWh.find((w) => w._id?.toString() === defaultWhObj._id?.toString())) ||
+      (availWh.length === 1 ? availWh[0] : defaultWhObj);
+
     const baseSubcategoryId = getBaseSubcategoryId(product)
     const newProduct = {
       productId: product._id,
@@ -4803,8 +4820,8 @@ const SalesOrderDashboard = () => {
       gst: product.gst || 0,
       gstAmount: 0,
       totalPrice: 0,
-      warehouse: "",
-      warehouseName: "",
+      warehouse: autoWh?._id?.toString() || "",
+      warehouseName: autoWh?.name || "",
       // Discount fields
       applicableDiscount: null,
       discountType: null,

@@ -10,8 +10,15 @@ import {
   Info,
 } from "lucide-react";
 import { matchesProductSearch } from "../../utils/productSearch.js";
+import apiService from "../../services/api.js";
 
 const DamagedExpiredGoods = () => {
+  const [activeTab, setActiveTab] = useState("quarantine"); // 'quarantine' | 'manual'
+  const [damagedReturns, setDamagedReturns] = useState([]);
+  const [quarantineLoading, setQuarantineLoading] = useState(false);
+  const [quarantineStatus, setQuarantineStatus] = useState("all");
+  const [quarantineSearch, setQuarantineSearch] = useState("");
+  const [updatingId, setUpdatingId] = useState(null);
   // State for form data
   const [formData, setFormData] = useState({
     entryType: "damaged", // 'damaged' or 'expired'
@@ -29,6 +36,55 @@ const DamagedExpiredGoods = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [submissionStatus, setSubmissionStatus] = useState(null);
+
+  const fetchDamagedReturns = async (statusFilter = quarantineStatus, search = quarantineSearch) => {
+    setQuarantineLoading(true);
+    try {
+      const res = await apiService.getDamagedReturns({
+        ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+        ...(search.trim() ? { search: search.trim() } : {}),
+      });
+      if (res?.success) {
+        setDamagedReturns(res.damagedReturns || []);
+      }
+    } catch (e) {
+      console.error("Failed to fetch damaged returns:", e);
+    } finally {
+      setQuarantineLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "quarantine") {
+      fetchDamagedReturns(quarantineStatus, quarantineSearch);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, quarantineStatus]);
+
+  const handleResolveDamaged = async (id, nextStatus) => {
+    let supplierClaimRef = "";
+    if (nextStatus === "Claimed from Supplier") {
+      const entered = window.prompt("Enter Supplier Claim / Debit Note Ref (optional):", "");
+      if (entered === null) return;
+      supplierClaimRef = entered;
+    }
+    setUpdatingId(id);
+    try {
+      const res = await apiService.updateDamagedReturnStatus(id, {
+        status: nextStatus,
+        supplierClaimRef,
+      });
+      if (res?.success) {
+        setDamagedReturns((prev) =>
+          prev.map((row) => (row._id === id ? { ...row, ...res.damagedReturn } : row))
+        );
+      }
+    } catch (e) {
+      alert(e?.message || "Failed to update damaged return status");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
 
   // Mock data fetch - replace with actual API call
   useEffect(() => {
@@ -157,6 +213,173 @@ const DamagedExpiredGoods = () => {
         </h1>
       </div>
 
+      {/* Tab Switcher */}
+      <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("quarantine")}
+          className={`px-4 py-2 text-sm font-semibold rounded-lg transition ${
+            activeTab === "quarantine"
+              ? "bg-orange-600 text-white shadow-sm"
+              : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
+          }`}
+        >
+          Dealer Damaged Returns (Quarantine)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("manual")}
+          className={`px-4 py-2 text-sm font-semibold rounded-lg transition ${
+            activeTab === "manual"
+              ? "bg-orange-600 text-white shadow-sm"
+              : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
+          }`}
+        >
+          Manual Entry
+        </button>
+      </div>
+
+      {activeTab === "quarantine" ? (
+        <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-gray-800">Dealer Damaged Returns</h2>
+              <p className="text-xs text-gray-500">
+                Damaged items returned via Credit Notes are held here instead of sellable stock.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                <input
+                  type="text"
+                  placeholder="Search CN, dealer, product..."
+                  value={quarantineSearch}
+                  onChange={(e) => setQuarantineSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") fetchDamagedReturns(quarantineStatus, quarantineSearch);
+                  }}
+                  className="pl-9 pr-3 py-1.5 text-sm border border-gray-300 rounded-lg"
+                />
+              </div>
+              <select
+                value={quarantineStatus}
+                onChange={(e) => setQuarantineStatus(e.target.value)}
+                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white"
+              >
+                <option value="all">All Statuses</option>
+                <option value="Pending Action">Pending Action</option>
+                <option value="Claimed from Supplier">Claimed from Supplier</option>
+                <option value="Scrapped">Scrapped</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => fetchDamagedReturns(quarantineStatus, quarantineSearch)}
+                className="px-3 py-1.5 text-sm font-medium bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700"
+              >
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          {quarantineLoading ? (
+            <div className="flex justify-center items-center h-40">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-orange-600"></div>
+            </div>
+          ) : damagedReturns.length === 0 ? (
+            <div className="text-center py-12 text-sm text-gray-500">
+              No dealer damaged returns found.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm border rounded-lg overflow-hidden">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-600">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Credit Note</th>
+                    <th className="px-3 py-2 text-left">Dealer</th>
+                    <th className="px-3 py-2 text-left">Product</th>
+                    <th className="px-3 py-2 text-right">Qty</th>
+                    <th className="px-3 py-2 text-right">Value (₹)</th>
+                    <th className="px-3 py-2 text-left">Status</th>
+                    <th className="px-3 py-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {damagedReturns.map((row) => (
+                    <tr key={row._id} className="hover:bg-gray-50">
+                      <td className="px-3 py-2">
+                        <div className="font-semibold text-gray-900">{row.creditNoteNumber}</div>
+                        <div className="text-xs text-gray-500">
+                          {row.returnDate ? new Date(row.returnDate).toLocaleDateString("en-IN") : "-"}
+                          {row.returnMode === "manual" ? " • Manual" : row.originalInvoiceNumber ? ` • ${row.originalInvoiceNumber}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="text-gray-900">{row.dealerName}</div>
+                        <div className="text-xs text-gray-500">{row.dealerCode}</div>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium text-gray-900">{row.productName}</div>
+                        <div className="text-xs text-gray-500">{row.productCode}</div>
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold">{row.quantity}</td>
+                      <td className="px-3 py-2 text-right">₹{Number(row.totalValue || 0).toLocaleString("en-IN")}</td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-full ${
+                            row.status === "Claimed from Supplier"
+                              ? "bg-blue-100 text-blue-800"
+                              : row.status === "Scrapped"
+                              ? "bg-gray-200 text-gray-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                        {row.supplierClaimRef ? (
+                          <div className="text-[11px] text-gray-500 mt-0.5">Ref: {row.supplierClaimRef}</div>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-right space-x-2">
+                        {row.status === "Pending Action" ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={updatingId === row._id}
+                              onClick={() => handleResolveDamaged(row._id, "Claimed from Supplier")}
+                              className="px-2.5 py-1 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                            >
+                              Supplier Claim
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingId === row._id}
+                              onClick={() => handleResolveDamaged(row._id, "Scrapped")}
+                              className="px-2.5 py-1 text-xs font-medium bg-gray-600 text-white rounded hover:bg-gray-700 disabled:opacity-50"
+                            >
+                              Scrap
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingId === row._id}
+                            onClick={() => handleResolveDamaged(row._id, "Pending Action")}
+                            className="px-2 py-1 text-xs text-gray-500 hover:text-gray-800 underline"
+                          >
+                            Reopen
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       {/* Submission Status */}
       {submissionStatus === "processing" && (
         <div className="mb-6 p-4 bg-[#EF7F1B]/10 text-blue-800 rounded-lg flex items-center">
@@ -463,6 +686,8 @@ const DamagedExpiredGoods = () => {
           </form>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
