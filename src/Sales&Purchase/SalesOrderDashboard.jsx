@@ -3675,13 +3675,15 @@ const SalesOrderDashboard = () => {
     } catch (error) {
       console.error("Error saving order:", error)
 
-      // A TIMEOUT is ambiguous: the backend saves the order BEFORE it runs its
-      // (slower) post-processing, so the order may well exist. Treating it as a
-      // plain failure is what produced duplicate orders — the user retried and
-      // created a second one. Keep the idempotency token so a retry is
-      // recognised, refresh the list so the user can see what happened, and say
-      // so explicitly.
-      const isTimeout = error?.code === 'ECONNABORTED' || /timeout/i.test(error?.message || '')
+      // A TIMEOUT or gateway drop (!error.response / ERR_NETWORK / CORS-stripped 504)
+      // is ambiguous: the backend saves the order BEFORE post-processing, so the
+      // order may well exist. Keep the idempotency token so a retry cannot create
+      // a duplicate, and refresh the list so the user sees it immediately.
+      const isTimeout =
+        error?.code === 'ECONNABORTED' ||
+        error?.code === 'ERR_NETWORK' ||
+        !error?.response ||
+        /timeout|no response from server|network error/i.test(error?.message || '')
 
       if (isTimeout && modalType === "add") {
         try {

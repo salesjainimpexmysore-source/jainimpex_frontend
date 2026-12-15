@@ -8,6 +8,7 @@ import {
 import { AuthProvider, useAuth } from "./Context/AuthContext";
 import IdleLogout from "./Components/IdleLogout";
 import SessionExpiredModal from "./Components/SessionExpiredModal";
+import NetworkStatusBanner from "./Components/NetworkStatusBanner";
 import Layout from "./Components/Layout";
 import Login from "./Components/Login";
 import CompanySelection from "./Components/CompanySelection";
@@ -1056,6 +1057,7 @@ const App = () => {
     <AuthProvider>
       <Router>
         <IdleLogout />
+        <NetworkStatusBanner />
         <SessionExpiredModal />
         <AppContent />
       </Router>

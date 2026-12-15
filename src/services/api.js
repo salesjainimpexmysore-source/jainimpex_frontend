@@ -24,8 +24,20 @@ const API_BASE_URL = getApiBaseUrl();
 class ApiService {
   constructor() {
     this.token = sessionStorage.getItem('token');
-    this.isOnline = true;
+    this.isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
+    this.networkStatus = this.isOnline ? "online" : "offline";
     this.init();
+  }
+
+  setNetworkStatus(status) {
+    if (this.networkStatus === status) return;
+    this.networkStatus = status;
+    this.isOnline = status !== "offline";
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("network-status-change", { detail: { status } })
+      );
+    }
   }
 
   init() {
@@ -79,6 +91,7 @@ class ApiService {
     // Handle responses
     this.axios.interceptors.response.use(
       (response) => {
+        this.setNetworkStatus("online");
         // For blob responses (like PDF downloads), return the full response
         if (response.config.responseType === "blob") {
           return response;
@@ -93,14 +106,20 @@ class ApiService {
         console.error("Error config:", error.config);
 
         let errorMessage = "Network error. Please check your connection.";
+        const browserOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
-        if (error.code === "ECONNREFUSED") {
+        if (browserOffline) {
+          errorMessage = "No internet connection. Please check your Wi-Fi or network.";
+          this.setNetworkStatus("offline");
+        } else if (error.code === "ECONNREFUSED") {
           errorMessage =
             "Cannot connect to server. Please make sure the backend is running.";
-          this.isOnline = false;
+          this.setNetworkStatus("offline");
         } else if (error.code === "ECONNABORTED") {
-          errorMessage = "Request timeout. Please try again.";
+          errorMessage = "Request timeout. Your connection seems slow — please try again.";
+          this.setNetworkStatus("slow");
         } else if (error.response) {
+          this.setNetworkStatus("online");
           errorMessage = error.response.data?.message || error.message;
           if (error.response.status === 401) {
             const reqUrl = error.config?.url || "";
@@ -121,7 +140,10 @@ class ApiService {
             }
           }
         } else if (error.request) {
-          errorMessage = "No response from server. Please try again.";
+          this.setNetworkStatus(browserOffline ? "offline" : "slow");
+          errorMessage = browserOffline
+            ? "No internet connection. Please check your Wi-Fi or network."
+            : "No response from server. Please try again.";
         }
 
         const enhancedError = new Error(errorMessage);
