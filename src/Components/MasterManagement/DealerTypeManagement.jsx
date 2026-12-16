@@ -1050,6 +1050,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import apiService from "../../services/api";
+import RefreshButton from "../RefreshButton";
 
 const DealerTypeManagement = () => {
   const [items, setItems] = useState([]);
@@ -1219,7 +1220,10 @@ const DealerTypeManagement = () => {
 
   return (
     <div className="max-w-6xl mx-auto p-6 bg-white rounded-lg shadow-md">
-      <h1 className="text-3xl font-bold mb-6 text-gray-800">Dealer Type Management</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-3xl font-bold text-gray-800">Dealer Type Management</h1>
+        <RefreshButton onClick={loadDealerTypes} refreshing={loading} />
+      </div>
 
       {/* Form */}
       <div className="bg-gray-50 p-6 rounded-lg shadow-sm mb-8 border border-gray-200">

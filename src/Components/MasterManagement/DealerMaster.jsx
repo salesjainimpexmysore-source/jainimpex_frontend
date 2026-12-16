@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import RefreshButton from "../RefreshButton";
 import {
   Table,
   Button,
@@ -2595,6 +2596,7 @@ const DealerMaster = () => {
           </Col>
           <Col>
             <Space>
+              <RefreshButton onClick={fetchDealers} refreshing={loading} />
               <Button icon={<DownloadOutlined />} onClick={exportToExcel} style={{ borderRadius: 6 }}>
                 Export
               </Button>

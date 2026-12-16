@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import RefreshButton from "../RefreshButton";
 import { 
   Table, 
   Button, 
@@ -293,14 +294,17 @@ const WarehouseMaster = () => {
         title={
           <div className="flex items-center justify-between">
             <span className="text-xl font-bold text-gray-800">Warehouse Management</span>
-            <Button 
-              type="primary" 
-              icon={<PlusOutlined />} 
-              onClick={handleAddNew}
-              className="bg-blue-600 hover:bg-blue-700"
-            >
-              Add Warehouse
-            </Button>
+            <div className="flex items-center gap-2">
+              <RefreshButton onClick={fetchWarehouses} refreshing={loading} />
+              <Button 
+                type="primary" 
+                icon={<PlusOutlined />} 
+                onClick={handleAddNew}
+                className="bg-blue-600 hover:bg-blue-700"
+              >
+                Add Warehouse
+              </Button>
+            </div>
           </div>
         }
         className="shadow-lg"

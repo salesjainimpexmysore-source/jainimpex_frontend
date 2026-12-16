@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useMemo, useEffect } from "react";
+import RefreshButton from "../Components/RefreshButton.jsx";
 import * as XLSX from "xlsx";
 import {
   Plus,
@@ -4077,7 +4078,8 @@ const DiscountManagementSystem = () => {
             <h1 className="text-2xl font-semibold text-gray-900">
               Discount Management System
             </h1>
-            <div className="flex items-center space-x-4">
+            <div className="flex items-center space-x-3">
+              <RefreshButton onClick={() => { loadMappings(); loadInitialData(); }} refreshing={loading} />
               <button
                 className="flex items-center px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
                 onClick={exportToExcel}

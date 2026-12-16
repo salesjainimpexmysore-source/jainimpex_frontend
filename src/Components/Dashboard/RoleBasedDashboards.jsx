@@ -240,9 +240,9 @@ export const SuperAdminDashboard = () => {
       ["Pending discount mappings", apiService.getDiscountMappings({ status: "Pending Approval", limit: 1 })],
       ["Draft invoices", apiService.getDealerInvoices({ status: "Draft", limit: 1 })],
       ["Pending purchase discounts", apiService.getPurchaseDiscounts({ status: "Pending Approval", limit: 1 })],
-      ["Period sales", apiService.getSalesOrderStats(startDate && endDate ? { startDate, endDate } : {})],
-      ["Period invoices", apiService.getInvoiceStats(startDate && endDate ? { startDate, endDate } : {})],
-      ["Period expenses", apiService.getExpenseStats(startDate && endDate ? { startDate, endDate } : {})],
+      ["Period sales", startDate && endDate ? apiService.getSalesOrderStats({ startDate, endDate }) : Promise.resolve({ skipped: true })],
+      ["Period invoices", startDate && endDate ? apiService.getInvoiceStats({ startDate, endDate }) : Promise.resolve({ skipped: true })],
+      ["Period expenses", startDate && endDate ? apiService.getExpenseStats({ startDate, endDate }) : Promise.resolve({ skipped: true })],
       ["Book P&L", apiService.getProfitLoss({ ...(startDate ? { fromDate: startDate } : {}), ...(endDate ? { toDate: endDate } : {}) })],
       ["Current receivables", apiService.getReceivablesAging()],
       ["Inventory risk", apiService.getInventoryRiskSummary({ asOfDate: inventoryAsOfDate, nonMovingDays: 90, deadStockDays: 180, limit: 8 })],
@@ -258,7 +258,7 @@ export const SuperAdminDashboard = () => {
         return result?.status === "fulfilled" && result.value?.success ? result.value : null;
       };
       const failed = settled.flatMap((result, index) => (
-        result.status === "rejected" || !result.value?.success ? [requests[index][0]] : []
+        result.status === "rejected" || (!result.value?.success && !result.value?.skipped) ? [requests[index][0]] : []
       ));
       setLoadErrors(failed);
 
@@ -326,7 +326,7 @@ export const SuperAdminDashboard = () => {
       const purchaseDiscounts = ok(14);
       if (purchaseDiscounts) setPendingPurchDisc(totalFrom(purchaseDiscounts, ["discounts"]));
 
-      const periodSales = ok(15);
+      const periodSales = ok(15) || ok(0);
       if (periodSales) {
         setPeriodSalesStats({
           ...(periodSales.stats || {}),
@@ -336,9 +336,9 @@ export const SuperAdminDashboard = () => {
           topProducts: periodSales.topProducts || []
         });
       }
-      const periodInvoices = ok(16);
+      const periodInvoices = ok(16) || ok(1);
       if (periodInvoices) setPeriodInvoiceStats(periodInvoices.stats || {});
-      const periodExpenses = ok(17);
+      const periodExpenses = ok(17) || ok(4);
       if (periodExpenses) setPeriodExpenseStats({
         overall: periodExpenses.data?.overall || {},
         byType: periodExpenses.data?.byType || []

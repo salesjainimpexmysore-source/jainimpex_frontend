@@ -5276,24 +5276,6 @@ const SalesOrderDashboard = () => {
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Refreshing...' : 'Refresh'}
           </button>
-          <button
-            onClick={handleMigrateStockStatus}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm whitespace-nowrap"
-            title="Fix Unknown stock status for all orders"
-          >
-            <CheckCircle className="w-4 h-4" />
-            Fix Stock
-          </button>
-          <button
-            onClick={handleMigrateDiscounts}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm whitespace-nowrap"
-            title="Recalculate discount-aware totals for all existing orders"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Fix Discounts
-          </button>
         </div>
       </div>
 

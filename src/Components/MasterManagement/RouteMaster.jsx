@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import RefreshButton from "../RefreshButton";
 import {
   Search,
   Plus,
@@ -268,9 +269,12 @@ const RouteMaster = () => {
   return (
     <div className="p-6 bg-gray-50 min-h-screen">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold text-gray-800">Route Master</h1>
-        <p className="text-gray-600 mt-1">Manage delivery and sales routes</p>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-800">Route Master</h1>
+          <p className="text-gray-600 mt-1">Manage delivery and sales routes</p>
+        </div>
+        <RefreshButton onClick={() => fetchRoutes(currentPage)} refreshing={loading} />
       </div>
 
       {/* Notification */}

@@ -6,6 +6,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { logDownload } from "../utils/downloadLogger.js";
 import { matchesProductSearch } from "../utils/productSearch.js";
+import RefreshButton from "../Components/RefreshButton.jsx";
 
 const getReferencedId = (value) => value?._id || value || '';
 
@@ -1241,18 +1242,21 @@ const GRNEntryModule = () => {
             <Package className="text-blue-600" size={24} />
             <h1 className="text-2xl font-bold text-gray-800">GRN Entry Module</h1>
           </div>
-          <button
-            onClick={() => {
-              setShowModal(true);
-              setModalType("add");
-              resetForm();
-            }}
-            className="flex items-center gap-2 px-4 py-2 text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-            disabled={loading}
-          >
-            <Plus size={16} />
-            Create GRN
-          </button>
+          <div className="flex items-center gap-2">
+            <RefreshButton onClick={() => { loadGRNs(); loadStats(); }} refreshing={loading} />
+            <button
+              onClick={() => {
+                setShowModal(true);
+                setModalType("add");
+                resetForm();
+              }}
+              className="flex items-center gap-2 px-4 py-2 text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+              disabled={loading}
+            >
+              <Plus size={16} />
+              Create GRN
+            </button>
+          </div>
         </div>
 
         {/* Stats Cards */}

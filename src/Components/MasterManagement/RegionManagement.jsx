@@ -181,6 +181,7 @@
 
 import { useState, useEffect } from 'react';
 import apiService from '../../services/api';
+import RefreshButton from '../RefreshButton';
 
 export default function RegionManagement() {
   const [regions, setRegions] = useState([]);
@@ -361,14 +362,17 @@ export default function RegionManagement() {
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
       <div className="max-w-6xl mx-auto">
         {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-blue-800 mb-2">
-            Region Management
-          </h1>
-          <p className="text-blue-600 text-lg">
-            Manage your regions efficiently
-          </p>
-          <div className="w-16 h-1 bg-blue-600 mx-auto mt-3 rounded-md"></div>
+        <div className="flex items-center justify-between mb-8">
+          <div className="text-center flex-1">
+            <h1 className="text-3xl font-bold text-blue-800 mb-2">
+              Region Management
+            </h1>
+            <p className="text-blue-600 text-lg">
+              Manage your regions efficiently
+            </p>
+            <div className="w-16 h-1 bg-blue-600 mx-auto mt-3 rounded-md"></div>
+          </div>
+          <RefreshButton onClick={fetchRegions} refreshing={loading} />
         </div>
 
         {/* Success Message */}

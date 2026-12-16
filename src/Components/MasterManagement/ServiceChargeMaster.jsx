@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Edit2, Power, PowerOff, Package, Loader, Search } from "lucide-react";
 import apiService from "../../services/api";
+import RefreshButton from "../RefreshButton";
 
 const ServiceChargeMaster = () => {
   const [charges, setCharges] = useState([]);
@@ -170,14 +171,17 @@ const ServiceChargeMaster = () => {
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 p-4 md:p-6">
       <div className="w-full">
         {/* Header */}
-        <div className="mb-6 flex items-center gap-3">
-          <div className="p-2 bg-indigo-600 rounded-lg">
-            <Package className="h-6 w-6 text-white" />
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-indigo-600 rounded-lg">
+              <Package className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">Service Charge Master</h1>
+              <p className="text-sm text-gray-500">Manage freight, packing, and other service charges</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Service Charge Master</h1>
-            <p className="text-sm text-gray-500">Manage freight, packing, and other service charges</p>
-          </div>
+          <RefreshButton onClick={() => { fetchCharges(); fetchAccounts(); }} refreshing={loading} />
         </div>
 
         {/* Actions Bar */}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import apiService from "../../services/api";
 import { clearCached } from "../../utils/masterDataCache";
 import {
@@ -7,6 +7,7 @@ import {
   UNIT_CATEGORIES,
 } from "../../constants/plumbingUnits";
 import { useAuth } from "../../Context/AuthContext";
+import RefreshButton from "../RefreshButton";
 
 const ProductMaster = () => {
   const { hasPermission } = useAuth();
@@ -103,6 +104,7 @@ const ProductMaster = () => {
   const [filterSubcategory, setFilterSubcategory] = useState("");
   const [filterSubcategory1, setFilterSubcategory1] = useState("");
   const [filterBrand, setFilterBrand] = useState("");
+  const [sortBy, setSortBy] = useState("");
   const [filterSalesType, setFilterSalesType] = useState("");
   const [filterProductType, setFilterProductType] = useState("");
   
@@ -374,6 +376,7 @@ const ProductMaster = () => {
     filterLevel3,
     filterSalesType,
     filterProductType,
+    sortBy,
   ]);
 
   // Fetch all extended subcategories for all levels
@@ -593,6 +596,7 @@ Navigation:
         subcategory3: filterLevel3,
         salesType: filterSalesType,
         productType: filterProductType,
+        ...(sortBy ? { sortBy } : {}),
       };
       const response = await apiService.getProducts(params);
       setProducts(response.products || []);
@@ -982,6 +986,9 @@ Navigation:
   // Products are already filtered by backend, so just use them directly
   const filteredProducts = products;
 
+  // Track which price field was edited last so GST changes preserve that field
+  const lastEditedPriceField = useRef("mrp");
+
   // Enhanced form handlers with auto-fill functionality
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -990,10 +997,52 @@ Navigation:
     if (name === "itemName" && value.length > 0) {
       processedValue = value.charAt(0).toUpperCase() + value.slice(1);
     }
-    setFormData((prev) => ({
-      ...prev,
-      [name]: processedValue,
-    }));
+
+    setFormData((prev) => {
+      const next = {
+        ...prev,
+        [name]: processedValue,
+      };
+
+      if (name === "mrp") {
+        lastEditedPriceField.current = "mrp";
+        const mrpNum = parseFloat(processedValue);
+        const gstNum = parseFloat(prev.gst) || 0;
+        if (processedValue === "" || isNaN(mrpNum)) {
+          next.unitPrice = "";
+          next.totalAmount = 0;
+        } else if (mrpNum > 0) {
+          next.unitPrice = gstNum > 0 ? (mrpNum / (1 + gstNum / 100)).toFixed(2) : mrpNum.toFixed(2);
+          next.totalAmount = mrpNum.toFixed(2);
+        }
+      } else if (name === "unitPrice") {
+        lastEditedPriceField.current = "unitPrice";
+        const unitNum = parseFloat(processedValue);
+        const gstNum = parseFloat(prev.gst) || 0;
+        if (processedValue === "" || isNaN(unitNum)) {
+          next.mrp = "";
+          next.totalAmount = 0;
+        } else if (unitNum > 0) {
+          const calculatedMrp = gstNum > 0 ? (unitNum * (1 + gstNum / 100)).toFixed(2) : unitNum.toFixed(2);
+          next.mrp = calculatedMrp;
+          next.totalAmount = calculatedMrp;
+        }
+      } else if (name === "gst") {
+        const gstNum = parseFloat(processedValue) || 0;
+        if (lastEditedPriceField.current === "unitPrice" && parseFloat(prev.unitPrice) > 0) {
+          const unitNum = parseFloat(prev.unitPrice);
+          const calculatedMrp = gstNum > 0 ? (unitNum * (1 + gstNum / 100)).toFixed(2) : unitNum.toFixed(2);
+          next.mrp = calculatedMrp;
+          next.totalAmount = calculatedMrp;
+        } else if (parseFloat(prev.mrp) > 0) {
+          const mrpNum = parseFloat(prev.mrp);
+          next.unitPrice = gstNum > 0 ? (mrpNum / (1 + gstNum / 100)).toFixed(2) : mrpNum.toFixed(2);
+          next.totalAmount = mrpNum.toFixed(2);
+        }
+      }
+
+      return next;
+    });
   };
 
   // Handle brand selection - NEW for brand-first hierarchy
@@ -1615,36 +1664,7 @@ Navigation:
     }
   };
 
-  // Auto-calculate unitPrice from MRP and GST
-  // Formula: unitPrice = MRP / (1 + GST/100)
-  useEffect(() => {
-    const mrp = parseFloat(formData.mrp) || 0;
-    const gst = parseFloat(formData.gst) || 0;
-
-    if (mrp > 0 && gst > 0) {
-      const calculatedUnitPrice = (mrp / (1 + gst / 100)).toFixed(2);
-      setFormData((prev) => ({
-        ...prev,
-        unitPrice: calculatedUnitPrice,
-        totalAmount: mrp.toFixed(2),
-      }));
-    } else if (mrp > 0 && gst === 0) {
-      // No GST — unitPrice = MRP
-      setFormData((prev) => ({
-        ...prev,
-        unitPrice: mrp.toFixed(2),
-        totalAmount: mrp.toFixed(2),
-      }));
-    } else if (!mrp && formData.unitPrice && gst > 0) {
-      // Backward compat: if no MRP but unitPrice entered directly
-      const basePrice = parseFloat(formData.unitPrice) || 0;
-      const totalWithGst = basePrice + (basePrice * gst) / 100;
-      setFormData((prev) => ({
-        ...prev,
-        totalAmount: totalWithGst.toFixed(2),
-      }));
-    }
-  }, [formData.mrp, formData.gst]);
+  // MRP <-> Unit Price two-way auto-calculation is handled synchronously in handleInputChange.
 
   // Image handlers
   const handleImageSelect = (e) => {
@@ -1986,6 +2006,18 @@ Navigation:
       return;
     }
 
+    // Validate alternate unit relationship when an alternate unit is selected
+    if (formData.alternateUnit) {
+      const altQty = parseFloat(formData.alternateUnitQuantity);
+      if (isNaN(altQty) || altQty <= 0) {
+        setError(
+          `Please enter the Unit Relationship quantity (1 ${formData.alternateUnit} = ? ${formData.unit || "unit"}) greater than 0.`
+        );
+        return;
+      }
+    }
+
+    setError("");
     // Show preview modal instead of directly saving
     setShowPreviewModal(true);
   };
@@ -2357,6 +2389,7 @@ Navigation:
               Product Inventory
             </h2>
             <div className="flex space-x-2">
+              <RefreshButton onClick={fetchProducts} refreshing={loading} />
               {/* Export Buttons - Smaller */}
               <button
                 onClick={handleExportPDF}
@@ -2591,6 +2624,25 @@ Navigation:
                 </select>
               </div>
 
+              {/* Sort By Filter */}
+              <div className="relative">
+                <select
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full px-3 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                >
+                  <option value="">Sort By: Newest First</option>
+                  <option value="name_asc">Name: A → Z</option>
+                  <option value="name_desc">Name: Z → A</option>
+                  <option value="mrp_asc">MRP: Low → High</option>
+                  <option value="mrp_desc">MRP: High → Low</option>
+                  <option value="code_asc">Product Code: A → Z</option>
+                </select>
+              </div>
+
               {/* Clear Filters Button */}
               <div className="relative">
                 {(filterBrand ||
@@ -2601,6 +2653,7 @@ Navigation:
                   filterLevel3 ||
                   filterSalesType ||
                   filterProductType ||
+                  sortBy ||
                   searchTerm) && (
                   <button
                     onClick={() => {
@@ -2612,6 +2665,7 @@ Navigation:
                       setFilterLevel3("");
                       setFilterSalesType("");
                       setFilterProductType("");
+                      setSortBy("");
                       setSearchTerm("");
                       setFilterBrandSearch("");
                       setFilterCategorySearch("");
@@ -3573,7 +3627,7 @@ Navigation:
                   {formData.unit && formData.alternateUnit && (
                     <div className="mt-3">
                       <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Unit Relationship
+                        Unit Relationship *
                       </label>
                       <div className="flex items-center space-x-2">
                         <span className="text-sm text-gray-600">
@@ -3584,15 +3638,29 @@ Navigation:
                           name="alternateUnitQuantity"
                           value={formData.alternateUnitQuantity}
                           onChange={handleInputChange}
-                          className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                          className={`w-24 px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
+                            error &&
+                            (!formData.alternateUnitQuantity ||
+                              parseFloat(formData.alternateUnitQuantity) <= 0)
+                              ? "border-red-400 bg-red-50"
+                              : "border-gray-300"
+                          }`}
                           placeholder="10"
-                          min="1"
+                          min="0.01"
                           step="0.01"
                         />
                         <span className="text-sm text-gray-600">
                           {formData.unit}
                         </span>
                       </div>
+                      {error &&
+                        (!formData.alternateUnitQuantity ||
+                          parseFloat(formData.alternateUnitQuantity) <= 0) && (
+                          <p className="text-xs text-red-600 mt-1">
+                            Please enter how many {formData.unit} equal 1{" "}
+                            {formData.alternateUnit}.
+                          </p>
+                        )}
                       {formData.alternateUnitQuantity && (
                         <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded-md">
                           <div className="text-sm text-blue-800">
@@ -3786,13 +3854,14 @@ Navigation:
                       value={formData.unitPrice}
                       onChange={handleInputChange}
                       className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
-                        formData.mrp && formData.gst ? "bg-green-50 border-green-300" : "border-gray-300"
+                        !formData.mrp && !formData.unitPrice && error
+                          ? "border-red-300 bg-red-50"
+                          : "border-gray-300"
                       }`}
-                      placeholder={formData.mrp && formData.gst ? "Auto-calculated" : "Enter price per unit"}
-                      readOnly={!!(formData.mrp && formData.gst)}
+                      placeholder="Enter price per unit"
                     />
                     <p className="text-xs text-gray-500 mt-1">
-                      {formData.mrp && formData.gst ? "Auto: MRP ÷ (1 + GST%)" : "Price for 1 " + (formData.unit || "unit")}
+                      {"Price for 1 " + (formData.unit || "unit") + " (auto-fills MRP)"}
                     </p>
                   </div>
                 </div>
@@ -3909,6 +3978,12 @@ Navigation:
                   Including all tax calculations
                 </p>
               </div>
+
+              {error && (
+                <div className="bg-red-50 border border-red-300 text-red-700 px-4 py-3 rounded-lg text-sm font-medium">
+                  {error}
+                </div>
+              )}
 
               {/* Form Actions */}
               <div className="flex justify-end space-x-4 pt-6 border-t border-gray-200">
@@ -5331,6 +5406,12 @@ Navigation:
                   </table>
                 </div>
               </div>
+
+              {error && (
+                <div className="mb-4 bg-red-50 border border-red-300 text-red-700 px-4 py-3 rounded-lg text-sm font-medium">
+                  {error}
+                </div>
+              )}
 
               {/* Action Buttons */}
               <div className="flex justify-between items-center pt-6 border-t border-gray-200">

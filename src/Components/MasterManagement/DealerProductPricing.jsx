@@ -30,6 +30,7 @@ import {
   IndianRupee
 } from 'lucide-react';
 import apiService from '../../services/api';
+import RefreshButton from '../RefreshButton';
 import { downloadExcelWithLogging } from '../../utils/downloadLogger.js';
 import { matchesProductSearch } from '../../utils/productSearch.js';
 import { toast } from 'react-toastify';
@@ -1699,7 +1700,7 @@ const DealerProductPricing = () => {
                 {/* Enhanced Action Buttons Row */}
                 <div className="flex flex-wrap gap-3">
                   {/* Primary Actions */}
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 items-center">
                     <button
                       onClick={clearFilters}
                       className="px-4 py-2 text-gray-600 bg-white border-2 border-gray-300 rounded-lg hover:bg-gray-50 hover:border-gray-400 transition-all duration-200 flex items-center gap-2 font-medium"
@@ -1707,60 +1708,11 @@ const DealerProductPricing = () => {
                       <XCircle className="w-4 h-4" />
                       Clear Filters
                     </button>
-                    
-                    <button
-                      onClick={autoCreateMissingPricing}
-                      disabled={loading}
-                      className="px-4 py-2 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-lg hover:from-purple-700 hover:to-purple-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium shadow-lg hover:shadow-xl"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Auto-Create Missing
-                    </button>
-                  </div>
 
-                  {/* Refresh Actions Group */}
-                  <div className="flex gap-2 bg-gradient-to-r from-blue-50 to-indigo-50 p-2 rounded-lg border border-blue-200">
-                    <div className="text-xs font-semibold text-blue-800 px-2 py-1 bg-blue-100 rounded">
-                      REFRESH DATA
-                    </div>
-                    <button
-                      onClick={updateDiscountInfo}
-                      disabled={loading}
-                      className="px-3 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium shadow-md hover:shadow-lg text-sm"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                      Discounts
-                    </button>
-                    
-                    <button
-                      onClick={fetchPurchaseDiscounts}
-                      disabled={loading}
-                      className="px-3 py-2 bg-gradient-to-r from-orange-600 to-orange-700 text-white rounded-lg hover:from-orange-700 hover:to-orange-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium shadow-md hover:shadow-lg text-sm"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                      Purchase
-                    </button>
-                    
-                    <button
-                      onClick={fetchSalesDiscounts}
-                      disabled={loading}
-                      className="px-3 py-2 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-lg hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium shadow-md hover:shadow-lg text-sm"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                      Sales Limits
-                    </button>
-                  </div>
-
-                  {/* Advanced Actions */}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={runComprehensiveValidation}
-                      disabled={loading}
-                      className="px-4 py-2 bg-gradient-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium shadow-lg hover:shadow-xl"
-                    >
-                      <Zap className="w-4 h-4" />
-                      Comprehensive Validation
-                    </button>
+                    <RefreshButton
+                      onRefresh={() => fetchProducts({ forceRefresh: true })}
+                      loading={loading}
+                    />
                   </div>
                   
                   {/* Sales Discount Toggle - Enhanced Design */}

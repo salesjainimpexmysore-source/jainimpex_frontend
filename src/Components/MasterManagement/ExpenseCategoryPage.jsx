@@ -142,6 +142,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import apiService from "../../services/api"; // Import your centralized API service
+import RefreshButton from "../RefreshButton";
 
 const ExpenseCategory = () => {
   const [items, setItems] = useState([]);
@@ -319,7 +320,10 @@ const ExpenseCategory = () => {
 
   return (
     <div className="max-w-6xl mx-auto p-6 bg-white rounded-lg shadow-md">
-      <h1 className="text-3xl font-bold mb-6 text-gray-800">Expense Category Management</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-3xl font-bold text-gray-800">Expense Category Management</h1>
+        <RefreshButton onClick={loadExpenseCategories} refreshing={loading} />
+      </div>
 
       {/* Form */}
       <div className="bg-gray-50 p-6 rounded-lg shadow-sm mb-8 border border-gray-200">
