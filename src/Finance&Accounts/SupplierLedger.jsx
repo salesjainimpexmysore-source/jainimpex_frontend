@@ -11,6 +11,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import { useAuth } from '../Context/AuthContext';
 import apiService from '../services/api';
 import { logDownload } from '../utils/downloadLogger.js';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 
 const SupplierLedger = () => {
   const { user } = useAuth();
@@ -39,6 +40,23 @@ const SupplierLedger = () => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [filteredSuppliers, setFilteredSuppliers] = useState([]);
   const searchRef = useRef(null);
+  const supplierSearchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      supplierSearchInputRef.current?.focus();
+      supplierSearchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadSuppliers();
+      if (selectedSupplierId) loadLedgerEntries(selectedSupplierId, currentPage);
+    },
+    onEscape: () => {
+      if (isInvoiceModalOpen) setIsInvoiceModalOpen(false);
+      else if (isPaymentModalOpen) setIsPaymentModalOpen(false);
+      else setIsDropdownOpen(false);
+    },
+  });
 
   // Supplier list (landing) filter states
   const [listSearch, setListSearch] = useState('');
@@ -763,6 +781,7 @@ const SupplierLedger = () => {
               <div className="flex-1 relative" ref={searchRef}>
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
                 <input
+                  ref={supplierSearchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}

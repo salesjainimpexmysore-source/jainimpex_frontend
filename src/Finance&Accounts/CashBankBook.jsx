@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 import { 
   Wallet, Building2, Calendar, Download, Printer,
   Filter, Search, ArrowUp, ArrowDown, IndianRupee,
@@ -30,6 +31,18 @@ const CashBankBook = () => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      if (activeTab === 'cash') loadCashTransactions(currentPage);
+      else loadBankTransactions(currentPage);
+    },
+  });
   const [transactionType, setTransactionType] = useState('All');
   const [transactionModeFilter, setTransactionModeFilter] = useState('All');
   
@@ -504,6 +517,7 @@ const CashBankBook = () => {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

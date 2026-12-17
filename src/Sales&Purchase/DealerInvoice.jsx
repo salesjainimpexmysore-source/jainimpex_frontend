@@ -1753,23 +1753,26 @@ const DealerInvoice = () => {
             console.error('Error fetching discount for product:', error);
           }
 
-          // Check for dealer extra discounts
-          const dealerExtraDiscounts = selectedDealer.extraDiscounts || [];
-          const applicableExtraDiscount = dealerExtraDiscounts.find(extraDiscount => {
-            if (extraDiscount.targetType === 'product' && extraDiscount.targetId === value) {
-              return true;
+          // Check for dealer extra discounts using nearest-parent priority (product > subcategory > category > brand)
+          const dealerExtraDiscounts = (selectedDealer.extraDiscounts || []).filter(ed => ed?.isActive !== false);
+          const itemObj = updatedItems[index];
+          const extraTargets = [
+            { targetType: 'product', targetId: value },
+            { targetType: 'subcategory', targetId: itemObj.subcategory },
+            { targetType: 'category', targetId: itemObj.category },
+            { targetType: 'brand', targetId: itemObj.brand },
+          ].filter(t => t.targetId);
+
+          let applicableExtraDiscount = null;
+          for (const target of extraTargets) {
+            const match = dealerExtraDiscounts.find(
+              ed => ed.targetType === target.targetType && String(ed.targetId) === String(target.targetId)
+            );
+            if (match) {
+              applicableExtraDiscount = match;
+              break;
             }
-            if (extraDiscount.targetType === 'brand' && extraDiscount.targetId === updatedItems[index].brand) {
-              return true;
-            }
-            if (extraDiscount.targetType === 'category' && extraDiscount.targetId === updatedItems[index].category) {
-              return true;
-            }
-            if (extraDiscount.targetType === 'subcategory' && extraDiscount.targetId === updatedItems[index].subcategory) {
-              return true;
-            }
-            return false;
-          });
+          }
 
           if (applicableExtraDiscount) {
             updatedItems[index].dealerExtraDiscount = applicableExtraDiscount.discountPercentage || 0;

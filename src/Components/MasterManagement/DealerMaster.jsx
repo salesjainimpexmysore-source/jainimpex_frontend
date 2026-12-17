@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import RefreshButton from "../RefreshButton";
+import { useTallyShortcuts } from "../../hooks/useTallyShortcuts.js";
 import {
   Table,
   Button,
@@ -125,7 +126,32 @@ const DealerMaster = () => {
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [currentDealer, setCurrentDealer] = useState(null);
   const [searchText, setSearchText] = useState("");
+  const searchInputRef = useRef(null);
   const [form] = Form.useForm();
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!isModalVisible) {
+        handleAddDealer();
+      }
+    },
+    onSave: () => {
+      if (!isModalVisible || isViewMode) return false;
+      handleSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select?.();
+    },
+    onRefresh: () => {
+      fetchDealers();
+    },
+    onEscape: () => {
+      if (showAddDiscountModal) setShowAddDiscountModal(false);
+      else if (documentPreviewVisible) setDocumentPreviewVisible(false);
+      else if (isModalVisible) setIsModalVisible(false);
+    },
+  });
   const [loading, setLoading] = useState(false);
   const [dealerLoadError, setDealerLoadError] = useState(null);
   const [isViewMode, setIsViewMode] = useState(false);
@@ -2653,7 +2679,8 @@ const DealerMaster = () => {
         <Row gutter={[8, 8]} align="middle" wrap>
           <Col flex="1">
             <Input
-              placeholder="Search by name, code, phone..."
+              ref={searchInputRef}
+              placeholder="Search by name, code, phone... (Ctrl+F)"
               prefix={<SearchOutlined style={{ color: "#bfbfbf" }} />}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}

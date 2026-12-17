@@ -1,6 +1,7 @@
 // CACHE BUST: v2026-01-23-PRICE-HISTORY-FIX
 // This file has been updated to work with the fixed price history functionality
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useTallyShortcuts } from '../../hooks/useTallyShortcuts.js';
 import { 
   Search, 
   Save, 
@@ -74,6 +75,20 @@ const DealerProductPricing = () => {
   const [success, setSuccess] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const productSearchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      productSearchInputRef.current?.focus();
+      productSearchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      fetchProducts({ forceRefresh: true });
+    },
+    onEscape: () => {
+      if (editingId) setEditingId(null);
+    },
+  });
 
   // Enhanced state for new features
   const [activeTab, setActiveTab] = useState('pricing'); // 'pricing', 'bulk', 'scheduled', 'history'
@@ -1792,8 +1807,9 @@ const DealerProductPricing = () => {
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                     <input
+                      ref={productSearchInputRef}
                       type="text"
-                      placeholder="Search products..."
+                      placeholder="Search products... (Ctrl+F)"
                       value={filters.search || ''}
                       onChange={(e) => handleFilterChange('search', e.target.value)}
                       className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"

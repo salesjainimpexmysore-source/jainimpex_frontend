@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { useTallyShortcuts } from "../../hooks/useTallyShortcuts.js";
 import RefreshButton from "../RefreshButton";
 import { 
   Table, 
@@ -38,9 +39,33 @@ const WarehouseMaster = () => {
   const [isViewModalVisible, setIsViewModalVisible] = useState(false);
   const [selectedWarehouse, setSelectedWarehouse] = useState(null);
   const [searchText, setSearchText] = useState("");
+  const searchInputRef = useRef(null);
   const [statusFilter, setStatusFilter] = useState("all");
 
   const [form] = Form.useForm();
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!isModalVisible && !isViewModalVisible) {
+        handleAddNew();
+      }
+    },
+    onSave: () => {
+      if (!isModalVisible) return false;
+      form.submit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select?.();
+    },
+    onRefresh: () => {
+      fetchWarehouses();
+    },
+    onEscape: () => {
+      if (isViewModalVisible) setIsViewModalVisible(false);
+      else if (isModalVisible) setIsModalVisible(false);
+    },
+  });
 
   // Fetch warehouses
   const fetchWarehouses = async () => {
@@ -314,7 +339,8 @@ const WarehouseMaster = () => {
           <Row gutter={[16, 16]} align="middle">
             <Col xs={24} sm={8} md={6}>
               <Input
-                placeholder="Search by code, name..."
+                ref={searchInputRef}
+                placeholder="Search by code, name... (Ctrl+F)"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 onPressEnter={handleSearch}

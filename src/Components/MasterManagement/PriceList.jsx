@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useTallyShortcuts } from "../../hooks/useTallyShortcuts.js";
 import {
   Search,
   Filter,
@@ -18,6 +19,23 @@ import apiService from "../../services/api";
 const PriceList = () => {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      fetchPriceList();
+    },
+    onEscape: () => {
+      if (showHistory) setShowHistory(false);
+      else if (openingItem) setOpeningItem(null);
+      else if (editItem) setEditItem(null);
+      else if (showFilterModal) setShowFilterModal(false);
+    },
+  });
 
   // Master data for filters
   const [brands, setBrands] = useState([]);
@@ -399,8 +417,9 @@ const PriceList = () => {
           <div className="relative mb-3">
             <Search className="h-5 w-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
+              ref={searchInputRef}
               type="text"
-              placeholder="Search by product name, code, brand, category..."
+              placeholder="Search by product name, code, brand, category... (Ctrl+F)"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"

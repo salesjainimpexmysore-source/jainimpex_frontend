@@ -7,6 +7,7 @@ import autoTable from 'jspdf-autotable';
 import { logDownload } from "../utils/downloadLogger.js";
 import { matchesProductSearch } from "../utils/productSearch.js";
 import RefreshButton from "../Components/RefreshButton.jsx";
+import { useTallyShortcuts } from "../hooks/useTallyShortcuts.js";
 
 const getReferencedId = (value) => value?._id || value || '';
 
@@ -132,6 +133,36 @@ const GRNEntryModule = () => {
   const [loading, setLoading] = useState(false);
   const [searchingPOs, setSearchingPOs] = useState(false);
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!showModal) {
+        setShowModal(true);
+        setModalType("add");
+        resetForm();
+      }
+    },
+    onSave: () => {
+      if (!showModal) return false;
+      const form = document.querySelector('form[data-grn-form]');
+      form?.requestSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadGRNs();
+      loadStats();
+    },
+    onEscape: () => {
+      if (showModal) {
+        setShowModal(false);
+        resetForm();
+      }
+    },
+  });
   const [viewingGRN, setViewingGRN] = useState(null);
   const manuallyPositionedItemKeysRef = useRef(new Set());
   const grnRequestIdRef = useRef(0);
@@ -1341,8 +1372,9 @@ const GRNEntryModule = () => {
             <div className="relative">
               <Search className="absolute text-gray-400 transform -translate-y-1/2 left-3 top-1/2" size={16} />
               <input
+                ref={searchInputRef}
                 type="text"
-                placeholder="Search GRNs..."
+                placeholder="Search GRNs... (Ctrl+F)"
                 className="py-2 pl-10 pr-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -1531,7 +1563,7 @@ const GRNEntryModule = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6">
+            <form onSubmit={handleSubmit} data-grn-form className="p-6">
               {/* Step 1: Supplier Selection */}
               <div className="mb-6">
                 <div className="flex items-center gap-2 mb-3">

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useTallyShortcuts } from "../hooks/useTallyShortcuts.js";
 import {
   Search, RefreshCw, Eye, Filter, X,
   CreditCard, DollarSign, Calendar, FileText,
@@ -12,6 +13,20 @@ const DealerPayment = () => {
   const [dealers, setDealers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      fetchAllocations();
+    },
+    onEscape: () => {
+      if (showViewModal) setShowViewModal(false);
+    },
+  });
   const [dealerFilter, setDealerFilter] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -168,7 +183,7 @@ const DealerPayment = () => {
           <div className="flex flex-col md:flex-row gap-3">
             <div className="flex-1 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input type="text" placeholder="Search by allocation no, dealer, voucher..."
+              <input ref={searchInputRef} type="text" placeholder="Search by allocation no, dealer, voucher... (Ctrl+F)"
                 value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
             </div>

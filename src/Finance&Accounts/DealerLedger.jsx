@@ -11,6 +11,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import { useAuth } from '../Context/AuthContext';
 import apiService from '../services/api';
 import { logDownload } from '../utils/downloadLogger.js';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 
 const DealerLedger = () => {
   const { user } = useAuth();
@@ -18,6 +19,21 @@ const DealerLedger = () => {
   const [selectedDealer, setSelectedDealer] = useState(null);
   const [ledgerEntries, setLedgerEntries] = useState([]);
   const [loading, setLoading] = useState(false);
+  const dealerSearchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      dealerSearchInputRef.current?.focus();
+      dealerSearchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadDealers();
+      if (selectedDealer?._id) loadLedgerEntries(selectedDealer._id);
+    },
+    onEscape: () => {
+      setIsDropdownOpen(false);
+    },
+  });
   const [error, setError] = useState(null);
   // Map of invoiceId → allocated amount (from PaymentAllocation records)
   const [invoiceAllocations, setInvoiceAllocations] = useState({});
@@ -1287,6 +1303,7 @@ const DealerLedger = () => {
               <div className="flex-1 relative" ref={searchRef}>
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
                 <input
+                  ref={dealerSearchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}

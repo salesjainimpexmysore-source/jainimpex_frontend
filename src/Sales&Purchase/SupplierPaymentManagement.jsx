@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useTallyShortcuts } from "../hooks/useTallyShortcuts.js";
 import {
   Search,
   Plus,
@@ -152,6 +153,30 @@ const SupplierPaymentManagement = () => {
   const [currentPayment, setCurrentPayment] = useState(null);
   const [viewPayment, setViewPayment] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!showModal && !showViewModal) {
+        handleAddPayment();
+      }
+    },
+    onSave: () => {
+      if (!showModal) return false;
+      handleSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      fetchPayments();
+      fetchStats();
+    },
+    onEscape: () => {
+      if (showViewModal) setShowViewModal(false);
+      else if (showModal) setShowModal(false);
+    },
+  });
   const [statusFilter, setStatusFilter] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("");
   const [paymentMethodFilter, setPaymentMethodFilter] = useState("");

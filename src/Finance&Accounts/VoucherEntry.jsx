@@ -7,6 +7,7 @@ import {
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import apiService from '../services/api';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 
 const JV_GROUPS = [
   'Capital','Reserves & Surplus','Loans & Liabilities','Current Liabilities','Duties & Taxes',
@@ -18,6 +19,24 @@ const emptyJVLine = () => ({ accountName:'', accountGroup:'', debit:'', credit:'
 const VoucherEntry = () => {
   const [activeTab, setActiveTab] = useState('receipt');
   const [loading, setLoading] = useState(false);
+
+  useTallyShortcuts({
+    onSave: () => {
+      const form = document.querySelector('form[data-voucher-form]');
+      if (!form) return false;
+      form.requestSubmit();
+    },
+    onRefresh: () => {
+      loadBalances();
+      if (activeTab === 'jv') loadJVVouchers(currentPage);
+      else loadVouchers(currentPage);
+    },
+    onEscape: () => {
+      if (showSplitPreview) setShowSplitPreview(false);
+      else if (showDealerDropdown) setShowDealerDropdown(false);
+      else if (showSupplierDropdown) setShowSupplierDropdown(false);
+    },
+  });
   const [dealers, setDealers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -359,7 +378,7 @@ const VoucherEntry = () => {
           <h2 className="text-xl font-semibold text-gray-800 mb-4">
             {activeTab==='receipt'?'Create Receipt Voucher':'Create Payment Voucher'}
           </h2>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} data-voucher-form className="space-y-4">
             {/* Balance widget */}
             <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-4 border border-blue-200">
               <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center">
@@ -585,7 +604,7 @@ const VoucherEntry = () => {
       {activeTab==='contra' && (
         <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
           <h2 className="text-xl font-semibold text-gray-800 mb-4">Create Contra Voucher</h2>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} data-voucher-form className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Voucher Date *</label>

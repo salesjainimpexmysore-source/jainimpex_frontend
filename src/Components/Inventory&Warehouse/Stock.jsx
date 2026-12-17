@@ -3,6 +3,7 @@ import { Search, FileText, Download, AlertTriangle, Eye, ChevronLeft, ChevronRig
 import { useNavigate } from "react-router-dom";
 import apiService from "../../services/api";
 import ManualStockAdjustment from "./ManualStockAdjustment";
+import { useTallyShortcuts } from "../../hooks/useTallyShortcuts.js";
 
 // Move SearchableDropdown outside to prevent recreation on every render
 const SearchableDropdown = React.memo(({ 
@@ -166,6 +167,20 @@ const PendingOrderCard = React.memo(({ orderGroup, onAddToWishlist, onAddOrderTo
 const Stock = () => {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadStockData();
+    },
+    onEscape: () => {
+      if (viewModal) setViewModal(false);
+    },
+  });
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [selectedWarehouse, setSelectedWarehouse] = useState("");
   const [warehouses, setWarehouses] = useState([]);
@@ -1834,8 +1849,9 @@ const Stock = () => {
             <div className="relative flex-1">
               <Search className="absolute w-5 h-5 text-gray-400 transform -translate-y-1/2 left-3 top-1/2" />
               <input
+                ref={searchInputRef}
                 type="text"
-                placeholder="Search Stock..."
+                placeholder="Search Stock... (Ctrl+F)"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full py-2 pl-10 pr-4 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"

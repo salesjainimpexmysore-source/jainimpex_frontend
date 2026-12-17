@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useTallyShortcuts } from "../hooks/useTallyShortcuts.js";
 import {
   Search,
   Plus,
@@ -163,6 +164,31 @@ const DebitNote = () => {
   const [submitting, setSubmitting] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!showModal && !showViewModal) {
+        handleAddDebitNote();
+      }
+    },
+    onSave: () => {
+      if (!showModal) return false;
+      document.querySelector('form[data-debit-note-form]')?.requestSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      fetchDebitNotes(1);
+      fetchStats();
+    },
+    onEscape: () => {
+      if (showViewModal) setShowViewModal(false);
+      else if (showModal) setShowModal(false);
+    },
+  });
   const [currentDebitNote, setCurrentDebitNote] = useState(null);
   const [viewDebitNote, setViewDebitNote] = useState(null);
   const [stats, setStats] = useState({
@@ -882,8 +908,9 @@ const DebitNote = () => {
               <div className="relative">
                 <Search size={20} className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
                 <input
+                  ref={searchInputRef}
                   type="text"
-                  placeholder="Search by debit note number, supplier, invoice..."
+                  placeholder="Search by debit note number, supplier, invoice... (Ctrl+F)"
                   className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   value={filters.search}
                   onChange={(e) => setFilters({ ...filters, search: e.target.value })}
@@ -1200,7 +1227,7 @@ const DebitNote = () => {
               </button>
             </div>
             
-            <form onSubmit={handleSubmit} className="p-6">
+            <form onSubmit={handleSubmit} data-debit-note-form className="p-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Supplier</label>

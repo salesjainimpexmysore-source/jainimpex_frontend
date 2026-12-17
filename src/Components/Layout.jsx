@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useAuth } from "../Context/AuthContext";
 import CRMSidebar from "./CRMSidebar";
 import NotificationBell from "./NotificationBell";
@@ -23,8 +23,87 @@ const Layout = ({ children }) => {
     // You might want to redirect after logout
   };
 
+  // Global Tally-style Alt+G / Ctrl+K -> Focus Sidebar Go-To search
+  // Global Escape -> Close topmost open modal if page didn't already close it
+  useEffect(() => {
+    const onGlobalKey = (e) => {
+      const isMac = navigator.platform.toUpperCase().includes("MAC");
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const key = (e.key || "").toLowerCase();
+      if ((e.altKey && !mod && key === "g") || (mod && !e.altKey && key === "k")) {
+        e.preventDefault();
+        window.dispatchEvent(new Event("crm:focus-sidebar-search"));
+        return;
+      }
+
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        const overlays = Array.from(
+          document.querySelectorAll('.fixed.inset-0, [role="dialog"], .ant-modal-wrap')
+        ).filter((el) => {
+          const style = window.getComputedStyle(el);
+          return style.display !== "none" && style.visibility !== "hidden" && el.offsetParent !== null;
+        });
+        const topModal = overlays[overlays.length - 1];
+        if (!topModal) return;
+
+        // Wait one microtask/frame so component-level onEscape handlers run first
+        requestAnimationFrame(() => {
+          if (!document.body.contains(topModal)) return;
+          const style = window.getComputedStyle(topModal);
+          if (style.display === "none" || style.visibility === "hidden") return;
+
+          const closeBtn =
+            topModal.querySelector(
+              'button.ant-modal-close, button[aria-label*="close" i], button[title*="close" i]'
+            ) ||
+            Array.from(topModal.querySelectorAll("button")).find((btn) => {
+              const txt = (btn.textContent || "").trim().toLowerCase();
+              if (txt === "cancel" || txt === "close" || txt === "×") return true;
+              return Boolean(btn.querySelector("svg.lucide-x"));
+            });
+
+          closeBtn?.click();
+        });
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
+
+  // Global Tally-style Enter = Move to next field inside forms (unless handled by component)
+  const handleTallyEnterNav = (e) => {
+    if (e.key !== "Enter" || e.defaultPrevented || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+    const target = e.target;
+    if (!target || target.dataset?.noEnterNav !== undefined) return;
+    const tag = target.tagName;
+    if (tag !== "INPUT" && tag !== "SELECT") return;
+    const type = (target.type || "").toLowerCase();
+    if (["submit", "button", "reset", "checkbox", "radio", "file"].includes(type)) return;
+    if (target.getAttribute("aria-expanded") === "true") return;
+
+    const form = target.closest("form");
+    if (!form) return;
+
+    const focusables = Array.from(
+      form.querySelectorAll(
+        'input:not([type="hidden"]):not(:disabled):not([readonly]), select:not(:disabled), textarea:not(:disabled), button[type="submit"]:not(:disabled)'
+      )
+    ).filter((el) => el.offsetParent !== null && !el.closest('[aria-hidden="true"]'));
+
+    const idx = focusables.indexOf(target);
+    if (idx > -1 && idx + 1 < focusables.length) {
+      e.preventDefault();
+      focusables[idx + 1].focus();
+      if (focusables[idx + 1].select && focusables[idx + 1].tagName === "INPUT") {
+        focusables[idx + 1].select();
+      }
+    }
+  };
+
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-100">
+    <div className="flex h-screen overflow-hidden bg-gray-100" onKeyDown={handleTallyEnterNav}>
       {/* Sidebar - hidden on mobile, shown on desktop */}
       <div
         className={`fixed inset-0 z-40 md:hidden ${

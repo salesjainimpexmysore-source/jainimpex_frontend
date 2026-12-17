@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 import { 
   Building2, Plus, Edit2, Trash2, Save, X, 
   DollarSign, CreditCard, AlertCircle, CheckCircle,
@@ -19,6 +20,32 @@ const BankAccountMaster = () => {
   const [viewAccount, setViewAccount] = useState(null);
   const [editMode, setEditMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!showModal && !showViewModal) {
+        setEditMode(false);
+        setShowModal(true);
+      }
+    },
+    onSave: () => {
+      if (!showModal) return false;
+      document.querySelector('form[data-bank-account-form]')?.requestSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadBankAccounts();
+      loadCashAccount();
+    },
+    onEscape: () => {
+      if (showViewModal) setShowViewModal(false);
+      else if (showModal) setShowModal(false);
+    },
+  });
   const [filterActive, setFilterActive] = useState('all');
   
   const [formData, setFormData] = useState({
@@ -212,8 +239,9 @@ const BankAccountMaster = () => {
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
               <input
+                ref={searchInputRef}
                 type="text"
-                placeholder="Search accounts..."
+                placeholder="Search accounts... (Ctrl+F)"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
@@ -386,7 +414,7 @@ const BankAccountMaster = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} data-bank-account-form className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">

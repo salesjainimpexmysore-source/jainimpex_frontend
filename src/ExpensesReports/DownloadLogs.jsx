@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { useTallyShortcuts } from "../hooks/useTallyShortcuts.js";
 import {
   Search,
   Filter,
@@ -23,6 +24,21 @@ const EXPORT_LIMIT = 20000;
 function DownloadLogs() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      fetchDownloadLogs();
+      fetchLogStatistics();
+    },
+    onEscape: () => {
+      if (showStatsModal) setShowStatsModal(false);
+    },
+  });
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState({ 
     username: "", 
@@ -45,7 +61,7 @@ function DownloadLogs() {
   const [availableModules, setAvailableModules] = useState([]);
   const [logStats, setLogStats] = useState(null);
   const [showStatsModal, setShowStatsModal] = useState(false);
-  const [cleanupDays, setCleanupDays] = useState(7);
+  const [cleanupDays, setCleanupDays] = useState(30);
 
   useEffect(() => {
     fetchDownloadLogs();
@@ -321,6 +337,8 @@ function DownloadLogs() {
                   <option value={5}>5 days</option>
                   <option value={6}>6 days</option>
                   <option value={7}>7 days</option>
+                  <option value={15}>15 days</option>
+                  <option value={30}>30 days</option>
                 </select>
                 <button
                   onClick={handleManualCleanup}
@@ -369,9 +387,10 @@ function DownloadLogs() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
               <input
+                ref={searchInputRef}
                 type="text"
                 name="search"
-                placeholder="Search in logs"
+                placeholder="Search in logs (Ctrl+F)"
                 value={filter.search}
                 onChange={handleFilterChange}
                 className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
@@ -691,7 +710,7 @@ function DownloadLogs() {
                       Automatic Cleanup Schedule
                     </h4>
                     <p className="text-blue-800 text-sm mb-2">
-                      The system automatically cleans up download logs older than 7 days to save database space.
+                      The system automatically cleans up download logs older than 30 days to save database space.
                     </p>
                     <p className="text-blue-700 text-sm">
                       <strong>Schedule:</strong> Daily at 2:00 AM IST
@@ -701,7 +720,7 @@ function DownloadLogs() {
                   {/* Current Statistics */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                      <h5 className="text-sm font-semibold text-green-900 mb-2">Recent Downloads (Last 7 Days)</h5>
+                      <h5 className="text-sm font-semibold text-green-900 mb-2">Recent Downloads (Last 30 Days)</h5>
                       <div className="space-y-1 text-sm text-green-800">
                         <div>Download Logs: {logStats.recent.downloadLogs}</div>
                         <div className="font-semibold">Total: {logStats.recent.combined}</div>
@@ -709,7 +728,7 @@ function DownloadLogs() {
                     </div>
                     
                     <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                      <h5 className="text-sm font-semibold text-yellow-900 mb-2">Old Downloads (&gt;7 Days)</h5>
+                      <h5 className="text-sm font-semibold text-yellow-900 mb-2">Old Downloads (&gt;30 Days)</h5>
                       <div className="space-y-1 text-sm text-yellow-800">
                         <div>Download Logs: {logStats.old.downloadLogs}</div>
                         <div className="font-semibold">Total: {logStats.old.combined}</div>

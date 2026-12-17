@@ -7,6 +7,7 @@ import {
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import apiService from '../services/api';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 
 const OPENING_BALANCE_KEY = 'opening-balance';
 const toAmount = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -43,6 +44,21 @@ const PaymentAllocation = () => {
   const [showDealerDropdown, setShowDealerDropdown] = useState(false);
   const [paymentSearchTerm, setPaymentSearchTerm] = useState('');
   const [invoiceSearchTerm, setInvoiceSearchTerm] = useState('');
+  const paymentSearchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSave: () => {
+      handleSubmit();
+    },
+    onSearch: () => {
+      paymentSearchInputRef.current?.focus();
+      paymentSearchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadDealers();
+      loadSuppliers();
+    },
+  });
   const [showFilters, setShowFilters] = useState(false);
   const [dateFilter, setDateFilter] = useState({ from: '', to: '' });
   const [transactionModeFilter, setTransactionModeFilter] = useState('All');
@@ -569,7 +585,7 @@ const PaymentAllocation = () => {
             </div>
             {showFilters && (
               <div className="grid grid-cols-1 md:grid-cols-5 gap-4 pt-3 mt-3 border-t">
-                <label className="text-xs font-medium text-gray-700">Search Payments<input type="text" value={paymentSearchTerm} onChange={(event) => setPaymentSearchTerm(event.target.value)} placeholder="Voucher number..." className="mt-1 w-full px-3 py-2 text-sm border rounded-lg" /></label>
+                <label className="text-xs font-medium text-gray-700">Search Payments<input ref={paymentSearchInputRef} type="text" value={paymentSearchTerm} onChange={(event) => setPaymentSearchTerm(event.target.value)} placeholder="Voucher number... (Ctrl+F)" className="mt-1 w-full px-3 py-2 text-sm border rounded-lg" /></label>
                 <label className="text-xs font-medium text-gray-700">Search Targets<input type="text" value={invoiceSearchTerm} onChange={(event) => setInvoiceSearchTerm(event.target.value)} placeholder="Invoice or opening balance..." className="mt-1 w-full px-3 py-2 text-sm border rounded-lg" /></label>
                 <label className="text-xs font-medium text-gray-700">Transaction Mode<select value={transactionModeFilter} onChange={(event) => setTransactionModeFilter(event.target.value)} className="mt-1 w-full px-3 py-2 text-sm border rounded-lg"><option value="All">All</option><option value="Cash">Cash Only</option><option value="Bank">Bank/Online</option></select></label>
                 <label className="text-xs font-medium text-gray-700">From Date<input type="date" value={dateFilter.from} onChange={(event) => setDateFilter({ ...dateFilter, from: event.target.value })} className="mt-1 w-full px-3 py-2 text-sm border rounded-lg" /></label>

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useTallyShortcuts } from '../hooks/useTallyShortcuts.js';
 import { Plus, Pencil, Trash2, X, Save, BookMarked, Lock, Search } from 'lucide-react';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -39,6 +40,30 @@ const AccountMaster = () => {
   const [form, setForm] = useState(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [search, setSearch] = useState('');
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!showForm && !deleteConfirm) {
+        openCreate();
+      }
+    },
+    onSave: () => {
+      if (!showForm) return false;
+      document.querySelector('form[data-account-form]')?.requestSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadAccounts();
+    },
+    onEscape: () => {
+      if (deleteConfirm) setDeleteConfirm(null);
+      else if (showForm) setShowForm(false);
+    },
+  });
   const [filterGroup, setFilterGroup] = useState('');
   const [filterType, setFilterType] = useState('');
 
@@ -145,7 +170,7 @@ const AccountMaster = () => {
       <div className="flex flex-wrap gap-3 mb-5">
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input type="text" placeholder="Search accounts..."
+          <input ref={searchInputRef} type="text" placeholder="Search accounts... (Ctrl+F)"
             value={search} onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-orange-400" />
         </div>
@@ -242,7 +267,7 @@ const AccountMaster = () => {
               <h2 className="font-semibold text-gray-900">{editing ? 'Edit Account' : 'Add New Account'}</h2>
               <button onClick={() => setShowForm(false)}><X className="w-5 h-5 text-gray-400 hover:text-gray-600" /></button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} data-account-form className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Account Name *</label>
                 <input type="text" required value={form.accountName}

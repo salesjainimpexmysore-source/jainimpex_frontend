@@ -77,56 +77,74 @@ import {
   Smartphone,
   Fingerprint,
   Award,
+  Search,
+  X,
 } from "lucide-react";
 
 const CRMSidebar = () => {
   const { user, logout, hasPermission } = useAuth();
   const [expandedSections, setExpandedSections] = useState({});
   const [activeItem, setActiveItem] = useState("dashboard");
+  const [menuSearch, setMenuSearch] = useState("");
+  const searchInputRef = React.useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Update active item based on current route
+  useEffect(() => {
+    const focusSearch = () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener("crm:focus-sidebar-search", focusSearch);
+    return () => window.removeEventListener("crm:focus-sidebar-search", focusSearch);
+  }, []);
+
+  // Update active item and auto-expand parent sections based on current route
   useEffect(() => {
     const path = location.pathname;
-    const findActiveItem = (sections) => {
+    const findActiveRoute = (sections, parents = []) => {
       for (const section of sections) {
         if (section.path === path) {
-          return section.id;
+          return { activeId: section.id, parents };
         }
-
         if (section.hasSubmenu && section.items) {
-          for (const item of section.items) {
-            if (item.path === path) {
-              return item.id;
-            }
-
-            if (item.hasSubmenu && item.items) {
-              for (const subItem of item.items) {
-                if (subItem.path === path) {
-                  return subItem.id;
-                }
-              }
-            }
-          }
+          const nested = findActiveRoute(section.items, [...parents, section.id]);
+          if (nested) return nested;
         }
       }
-
-      // Fallback to section-based detection
-      if (path.includes("/masters")) return "masters";
-      else if (path.includes("/sales")) return "sales";
-      else if (path.includes("/purchase")) return "purchase";
-      else if (path.includes("/inventory")) return "inventory";
-      else if (path.includes("/finance")) return "finance";
-      else if (path.includes("/dealers")) return "dealers";
-      else if (path.includes("/system")) return "system";
-      else if (path === "/dashboard") return "dashboard";
-
-      return "dashboard";
+      return null;
     };
 
     const menuConfig = getMenuConfig();
-    setActiveItem(findActiveItem(menuConfig.sections));
+    const matched = findActiveRoute(menuConfig.sections);
+    if (matched) {
+      setActiveItem(matched.activeId);
+      if (matched.parents.length > 0) {
+        setExpandedSections((prev) => {
+          const next = { ...prev };
+          matched.parents.forEach((id) => {
+            next[id] = true;
+          });
+          return next;
+        });
+      }
+      return;
+    }
+
+    // Fallback to section-based detection
+    let fallbackId = "dashboard";
+    if (path.includes("/masters")) fallbackId = "masters";
+    else if (path.includes("/sales")) fallbackId = "sales";
+    else if (path.includes("/purchase")) fallbackId = "purchase";
+    else if (path.includes("/inventory")) fallbackId = "inventory";
+    else if (path.includes("/finance")) fallbackId = "finance";
+    else if (path.includes("/dealers")) fallbackId = "dealers";
+    else if (path.includes("/system")) fallbackId = "system";
+
+    setActiveItem(fallbackId);
+    if (fallbackId !== "dashboard") {
+      setExpandedSections((prev) => ({ ...prev, [fallbackId]: true }));
+    }
   }, [location.pathname, user?.role]);
 
   // Check if user has any permission in a module
@@ -1099,9 +1117,32 @@ const CRMSidebar = () => {
     navigate("/login");
   };
 
+  const hasActiveDescendant = (item) => {
+    if (!item?.items) return false;
+    return item.items.some(
+      (child) => child.id === activeItem || hasActiveDescendant(child)
+    );
+  };
+
+  const matchesSearch = (item, query) => {
+    if (!query) return true;
+    const q = query.toLowerCase();
+    if (item.title?.toLowerCase().includes(q)) return true;
+    if (item.items) {
+      return item.items.some((child) => matchesSearch(child, q));
+    }
+    return false;
+  };
+
   const MenuItem = ({ item, level = 0 }) => {
+    const searchQ = menuSearch.trim();
+    if (searchQ && !matchesSearch(item, searchQ)) {
+      return null;
+    }
+
     const isActive = activeItem === item.id;
-    const isExpanded = expandedSections[item.id];
+    const hasChildActive = !isActive && hasActiveDescendant(item);
+    const isExpanded = searchQ ? true : expandedSections[item.id];
     const Icon = item.icon;
 
     // Check if this item should be visible based on permissions
@@ -1127,7 +1168,9 @@ const CRMSidebar = () => {
             ${
               isActive
                 ? "bg-[#EF7F1B]/10 text-[#EF7F1B] border-r-2 border-[#EF7F1B]"
-                : "text-gray-700 hover:bg-gray-100"
+                : hasChildActive
+                  ? "bg-[#EF7F1B]/5 text-[#EF7F1B]"
+                  : "text-gray-700 hover:bg-gray-100"
             }
             ${level > 0 ? "ml-4" : ""}
           `}
@@ -1143,7 +1186,7 @@ const CRMSidebar = () => {
             {Icon && (
               <Icon
                 size={18}
-                className={isActive ? "text-[#EF7F1B]" : "text-gray-500"}
+                className={isActive || hasChildActive ? "text-[#EF7F1B]" : "text-gray-500"}
               />
             )}
             <span className="text-sm font-medium">{item.title}</span>
@@ -1198,8 +1241,63 @@ const CRMSidebar = () => {
         )}
       </div>
 
+      {/* Quick Menu Search */}
+      <div className="px-3 pt-3 pb-2 border-b border-gray-100">
+        <div className="relative">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            id="crm-sidebar-search"
+            ref={searchInputRef}
+            type="text"
+            value={menuSearch}
+            onChange={(e) => setMenuSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setMenuSearch("");
+                e.currentTarget.blur();
+                return;
+              }
+              if (e.key === "Enter" && menuSearch.trim()) {
+                e.preventDefault();
+                const q = menuSearch.trim().toLowerCase();
+                const findFirstLeaf = (items) => {
+                  for (const it of items) {
+                    if (it.permission && !hasPermission(it.permission)) continue;
+                    if (it.modulePermissions && !hasModuleAccess(it.modulePermissions)) continue;
+                    if (it.path && it.title?.toLowerCase().includes(q)) return it;
+                    if (it.items) {
+                      const nested = findFirstLeaf(it.items);
+                      if (nested) return nested;
+                    }
+                  }
+                  return null;
+                };
+                const target = findFirstLeaf(currentMenu.sections);
+                if (target?.path) {
+                  handleItemClick(target.id, target.path);
+                  setMenuSearch("");
+                  e.currentTarget.blur();
+                }
+              }
+            }}
+            placeholder="Search menu... (Alt+G)"
+            className="w-full pl-8 pr-7 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#EF7F1B] focus:border-[#EF7F1B]"
+          />
+          {menuSearch && (
+            <button
+              type="button"
+              onClick={() => setMenuSearch("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              aria-label="Clear menu search"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Navigation Menu */}
-      <div className="flex-1 py-4 overflow-y-auto">
+      <div className="flex-1 py-2 overflow-y-auto">
         <nav className="space-y-1">
           {currentMenu.sections.map((section) => (
             <MenuItem key={section.id} item={section} />

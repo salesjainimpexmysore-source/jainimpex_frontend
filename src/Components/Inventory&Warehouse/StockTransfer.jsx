@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import apiService from "../../services/api";
 import { matchesProductSearch } from "../../utils/productSearch.js";
+import { useTallyShortcuts } from "../../hooks/useTallyShortcuts.js";
 
 const StockTransfer = () => {
   const [transferData, setTransferData] = useState({
@@ -30,6 +31,25 @@ const StockTransfer = () => {
     status: "pending",
   });
   const [searchTerm, setSearchTerm] = useState("");
+  const searchInputRef = useRef(null);
+
+  useTallyShortcuts({
+    onSave: () => {
+      const form = document.querySelector('form[data-stock-transfer-form]');
+      if (!form) return false;
+      form.requestSubmit();
+    },
+    onSearch: () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    },
+    onRefresh: () => {
+      loadTransfers(1);
+    },
+    onEscape: () => {
+      if (viewingTransfer) setViewingTransfer(null);
+    },
+  });
   const [selectedItems, setSelectedItems] = useState([]);
   const [quantityMap, setQuantityMap] = useState({});
   const transferRequestKeyRef = useRef(null);
@@ -478,7 +498,7 @@ const StockTransfer = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} data-stock-transfer-form className="space-y-6">
         {/* Transfer Details */}
         {trackingDetails && (
           <div className="p-6 bg-white rounded-lg shadow-sm">
@@ -568,8 +588,9 @@ const StockTransfer = () => {
                   <div className="relative">
                     <Search className="absolute w-5 h-5 text-gray-400 transform -translate-y-1/2 left-3 top-1/2" />
                     <input
+                      ref={searchInputRef}
                       type="text"
-                      placeholder="Search products by name, SKU, or HSN..."
+                      placeholder="Search products by name, SKU, or HSN... (Ctrl+F)"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       className="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"

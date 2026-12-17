@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../Context/AuthContext";
 import apiService from "../../services/api";
+import { useTallyShortcuts } from "../../hooks/useTallyShortcuts.js";
 
 const CategoryMaster = () => {
   const { user: currentUser } = useAuth();
@@ -73,6 +74,48 @@ const CategoryMaster = () => {
   const [notification, setNotification] = useState({ message: "", type: "" });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItem, setSelectedItem] = useState(null);
+
+  useTallyShortcuts({
+    onNew: () => {
+      if (!showAddForm && !showChoiceDialog && !deleteDialog.show) {
+        const formType =
+          currentLevel === "categories"
+            ? "category"
+            : currentLevel === "subcategories"
+            ? "subcategory"
+            : currentLevel === "extended"
+            ? "extended"
+            : "brand";
+        setAddFormType(formType);
+        setShowAddForm(true);
+      }
+    },
+    onSave: () => {
+      if (!showAddForm) return false;
+      if (formData.name.trim() && !loading) {
+        handleAddItem();
+      }
+    },
+    onRefresh: () => {
+      if (currentLevel === "brands") fetchBrands(brandPagination.currentPage);
+      else if (currentLevel === "categories" && selectedBrand) fetchCategories(selectedBrand._id, categoryPagination.currentPage);
+      else if (currentLevel === "subcategories" && selectedCategory) fetchSubcategories(selectedCategory._id, selectedBrand?._id, subcategoryPagination.currentPage);
+      else if (currentLevel === "extended" && selectedExtended) fetchExtendedItems(selectedExtended._id, "extended");
+    },
+    onEscape: () => {
+      if (showAddForm) {
+        setShowAddForm(false);
+        setEditingItem(null);
+        setFormData({ name: "", description: "" });
+      } else if (showChoiceDialog) {
+        setShowChoiceDialog(false);
+      } else if (deleteDialog.show) {
+        setDeleteDialog((prev) => ({ ...prev, show: false }));
+      } else if (navigationPath.length > 0) {
+        navigateBack();
+      }
+    },
+  });
 
   // Edit states
   const [editingItem, setEditingItem] = useState(null);
